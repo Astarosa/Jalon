@@ -46,7 +46,7 @@ Chaque PR et chaque push sur `develop` produisent un installeur de test, téléc
 
 ### Option 2 — sur un PC Windows
 Prérequis (une seule fois) :
-1. [Node.js 22 LTS](https://nodejs.org)
+1. [Node.js 22 LTS](https://nodejs.org) (22.12 ou plus ; version fixée dans `.nvmrc`)
 2. [Rust](https://rustup.rs) (toolchain `stable-x86_64-pc-windows-msvc`)
 3. *Microsoft C++ Build Tools* (charge de travail « Développement Desktop en C++ »)
 4. WebView2 : déjà présent sur Windows 10/11

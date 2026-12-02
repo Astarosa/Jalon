@@ -1,6 +1,6 @@
 /** Mesures (traits, longueurs, surfaces) dans les rapports : tracés sur les plans et tableaux. */
 import {
-  STATUTS, measure, formatArea, formatLength, ratioFromMpp, type MeasureType, type MeasureResult, type PlanVersion, type Plan,
+  STATUTS, measure, formatArea, formatLength, ratioFromMpp, placeLabels, measureLabelAnchor, type MeasureType, type MeasureResult, type PlanVersion, type Plan,
   type Statut, type Ticket,
 } from "@chantier/core";
 import { listCalibrations, listMeasurements, type Calibration, type MeasurementP } from "../data/repo";
@@ -25,19 +25,25 @@ export function measureValue(m: RMeasure): string {
   return m.type === "surface" ? formatArea(m.result.valeur) : formatLength(m.result.valeur);
 }
 
-/** Mesures d'une version de plan, numérotées M1, M2… dans l'ordre de création. */
+/** Mesures d'une version de plan, numérotées M1, M2… dans l'ordre de création (indépendant de l'ordre des calques). */
 export async function loadVersionMeasures(v: PlanVersion, plan: Plan): Promise<VersionMeasures> {
   const cals = await listCalibrations(v.id);
   const dims = { w: v.largeur_pt, h: v.hauteur_pt };
-  const list = (await listMeasurements(v.id)).map((m, i) => ({
+  const byCreation = (await listMeasurements(v.id)).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+  const list = byCreation.map((m, i) => ({
     ...m, ref: `M${i + 1}`, result: measure(m.type as MeasureType, m.pts, dims, cals),
   }));
   return { v, plan, cals, list };
 }
 
+/** Texte de l'étiquette d'une mesure sur un plan (rapports, export PDF). */
+export const measureLabel = (m: RMeasure) => `${m.ref} · ${measureValue(m)}`;
+
 /**
  * Dessine les mesures sur un canevas. `toPx` convertit un point relatif en pixels ;
  * `u` est l'unité graphique (épaisseurs, textes) en pixels.
+ * Les tracés suivent l'ordre des calques ; les étiquettes sont posées ensuite, sans chevauchement
+ * (empilées verticalement, avec un trait de rappel vers leur mesure).
  */
 export function drawMeasures(
   ctx: CanvasRenderingContext2D, toPx: (x: number, y: number) => [number, number], items: RMeasure[], u: number,
@@ -45,10 +51,10 @@ export function drawMeasures(
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  for (const m of items) {
+  const visible = items.filter((m) => m.pts.length >= 2);
+  for (const m of [...visible].sort((a, b) => a.ordre - b.ordre)) {
     const color = m.couleur ?? "#e8590c";
     const pts = m.pts.map((p) => toPx(p.x, p.y));
-    if (pts.length < 2) continue;
     ctx.beginPath();
     pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
     if (m.type === "surface") {
@@ -70,31 +76,48 @@ export function drawMeasures(
         ctx.lineWidth = 1.8 * u;
         ctx.stroke();
       }
-    // étiquette : référence + valeur, au centre de la forme
-    let cx: number, cy: number;
-    if (m.type === "surface") {
-      cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
-      cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-    } else {
-      const mid = Math.floor((pts.length - 1) / 2);
-      cx = (pts[mid][0] + pts[mid + 1][0]) / 2;
-      cy = (pts[mid][1] + pts[mid + 1][1]) / 2;
-    }
-    const text = `${m.ref} · ${measureValue(m)}`;
-    ctx.font = `600 ${11 * u}px 'IBM Plex Mono', monospace`;
-    const tw = ctx.measureText(text).width;
-    const pad = 4 * u, th = 15 * u;
+  }
+  // étiquettes : référence + valeur
+  ctx.font = `600 ${11 * u}px 'IBM Plex Mono', monospace`;
+  const pad = 4 * u, th = 15 * u;
+  const labels = visible.map((m) => {
+    const a = measureLabelAnchor(m.type, m.pts);
+    const [x, y] = toPx(a.x, a.y);
+    const text = measureLabel(m);
+    return { m, text, x, y, w: ctx.measureText(text).width + pad * 2, h: th };
+  });
+  const placed = placeLabels(labels, 2 * u);
+  labels.forEach((l, i) => {
+    const p = placed[i];
+    if (!p.moved) return;
+    // trait de rappel de l'étiquette déplacée vers sa mesure
+    ctx.beginPath();
+    ctx.moveTo(l.x, l.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.lineWidth = 1.2 * u;
+    ctx.strokeStyle = l.m.couleur ?? "#e8590c";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(l.x, l.y, 2.2 * u, 0, Math.PI * 2);
+    ctx.fillStyle = l.m.couleur ?? "#e8590c";
+    ctx.fill();
+  });
+  labels.forEach((l, i) => {
+    const p = placed[i];
     ctx.fillStyle = "#17202a";
     ctx.globalAlpha = 0.9;
     ctx.beginPath();
-    ctx.roundRect(cx - tw / 2 - pad, cy - th / 2, tw + pad * 2, th, 3 * u);
+    ctx.roundRect(p.x - l.w / 2, p.y - l.h / 2, l.w, l.h, 3 * u);
     ctx.fill();
     ctx.globalAlpha = 1;
+    // liseré de la couleur de la mesure, pour relier l'étiquette à son tracé
+    ctx.fillStyle = l.m.couleur ?? "#e8590c";
+    ctx.fillRect(p.x - l.w / 2, p.y + l.h / 2 - 2 * u, l.w, 2 * u);
     ctx.fillStyle = "#fff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, cx, cy + 0.5 * u);
-  }
+    ctx.fillText(l.text, p.x, p.y + 0.5 * u);
+  });
   ctx.restore();
 }
 

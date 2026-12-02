@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import {
   schema as s, uuid, nowIso, todayIso, LOT_COLORS,
-  type Project, type Lot, type Company, type Plan, type PlanVersion, type PlanCalibration, type Measurement,
+  type Project, type Lot, type Company, type Plan, type PlanFolder, type PlanVersion, type PlanCalibration, type Measurement,
   type Ticket, type TicketEvent, type TicketPhoto, type Visit, type ChecklistTemplate, type Checklist,
   type ChecklistItem, type Rect, type Pt, type Dims, type Similarity, transferPoint, clamp01, STATUTS,
   type Statut, type CalibrationLike, STATUTS_EN_ATTENTE,
@@ -208,6 +208,36 @@ export async function deletePlan(id: string) {
   bump();
 }
 
+// ======================================================== dossiers de plans
+
+export const listPlanFolders = (projectId: string): Promise<PlanFolder[]> =>
+  db.select().from(s.planFolders).where(and(eq(s.planFolders.project_id, projectId), isNull(s.planFolders.deleted_at))).orderBy(asc(s.planFolders.ordre), asc(s.planFolders.nom));
+
+export async function createPlanFolder(projectId: string, nom: string): Promise<string> {
+  const id = uuid();
+  const ordre = Number((await db.select({ m: max(s.planFolders.ordre) }).from(s.planFolders).where(eq(s.planFolders.project_id, projectId)))[0]?.m ?? -1) + 1;
+  await db.insert(s.planFolders).values({ id, project_id: projectId, nom, ordre, ...stamp() });
+  bump();
+  return id;
+}
+export async function renamePlanFolder(id: string, nom: string) {
+  await db.update(s.planFolders).set({ nom, ...touched() }).where(eq(s.planFolders.id, id));
+  bump();
+}
+/** Supprime le dossier ; ses plans reviennent à la racine. */
+export async function deletePlanFolder(id: string) {
+  await db.batch([
+    db.update(s.plans).set({ folder_id: null, ...touched() }).where(eq(s.plans.folder_id, id)),
+    db.update(s.planFolders).set(del()).where(eq(s.planFolders.id, id)),
+  ]);
+  bump();
+}
+export async function movePlansToFolder(planIds: string[], folderId: string | null) {
+  if (!planIds.length) return;
+  await db.update(s.plans).set({ folder_id: folderId, ...touched() }).where(inArray(s.plans.id, planIds));
+  bump();
+}
+
 // ============================================================ étalonnages
 
 export type Calibration = PlanCalibration & CalibrationLike & { zone: Rect | null };
@@ -266,8 +296,9 @@ export async function copyCalibrations(fromPvid: string, toPvid: string) {
 // ================================================================== mesures
 
 export type MeasurementP = Measurement & { pts: Pt[] };
+/** Mesures d'une version de plan, du calque le plus bas au plus haut (ordre d'affichage). */
 export async function listMeasurements(pvid: string): Promise<MeasurementP[]> {
-  const rows = await db.select().from(s.measurements).where(and(eq(s.measurements.plan_version_id, pvid), isNull(s.measurements.deleted_at))).orderBy(asc(s.measurements.created_at));
+  const rows = await db.select().from(s.measurements).where(and(eq(s.measurements.plan_version_id, pvid), isNull(s.measurements.deleted_at))).orderBy(asc(s.measurements.ordre), asc(s.measurements.created_at));
   return rows.map((m) => ({ ...m, pts: JSON.parse(m.points) as Pt[] }));
 }
 export async function listMeasurementsForTicket(ticketId: string): Promise<MeasurementP[]> {
@@ -281,10 +312,20 @@ export async function saveMeasurement(m: Partial<Measurement> & { plan_version_i
   if (id) await db.update(s.measurements).set({ ...row, ...touched() }).where(eq(s.measurements.id, id));
   else {
     id = uuid();
-    await db.insert(s.measurements).values({ ...row, id, ...stamp() });
+    // nouvelle mesure : au-dessus des autres
+    const top = (await db.select({ m: max(s.measurements.ordre) }).from(s.measurements)
+      .where(and(eq(s.measurements.plan_version_id, m.plan_version_id), isNull(s.measurements.deleted_at))))[0]?.m;
+    await db.insert(s.measurements).values({ ordre: top == null ? 0 : Number(top) + 1, ...row, id, ...stamp() });
   }
   bump();
   return id;
+}
+/** Nouvel ordre d'affichage : `idsBottomToTop[0]` est dessinée en dessous de toutes les autres. */
+export async function reorderMeasurements(idsBottomToTop: string[], current: { id: string; ordre: number }[]) {
+  const cur = new Map(current.map((m) => [m.id, m.ordre]));
+  const q = idsBottomToTop.flatMap((id, i) => (cur.get(id) === i ? [] : [db.update(s.measurements).set({ ordre: i, ...touched() }).where(eq(s.measurements.id, id))]));
+  if (q.length) await db.batch(q as never);
+  bump();
 }
 export async function deleteMeasurement(id: string) {
   await db.update(s.measurements).set(del()).where(eq(s.measurements.id, id));

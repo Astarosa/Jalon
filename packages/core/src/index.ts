@@ -7,3 +7,4 @@ export * from "./annotations";
 export * from "./snap";
 export * from "./util";
 export * from "./exportFormat";
+export * from "./labels";

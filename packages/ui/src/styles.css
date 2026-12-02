@@ -181,6 +181,15 @@ h3 { font-size: 14px; }
 .kpi span { font-size: 11.5px; color: var(--ink-3); }
 .kpi.alert b { color: var(--danger); }
 
+.plan-folder { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 12px; margin-bottom: 14px; background: var(--card); transition: border-color .1s, background .1s; }
+.plan-folder.root { background: transparent; border-style: dashed; }
+.plan-folder.drop { border-color: var(--accent); background: var(--accent-soft); }
+.plan-folder-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.plan-folder-head .btn b { font-size: 14px; }
+.plan-folder-head .chev { display: inline-flex; transition: transform .12s; }
+.plan-folder-head .chev.open { transform: rotate(90deg); }
+.plan-folder-empty { padding: 14px; text-align: center; border: 1.5px dashed var(--line); border-radius: 6px; }
+.plan-card.dragging { opacity: 0.4; }
 .plan-card { overflow: hidden; cursor: pointer; display: flex; flex-direction: column; text-align: left; padding: 0; }
 .plan-card .thumb { aspect-ratio: 1.414; background-color: #fff; background-repeat: no-repeat; cursor: pointer; border-bottom: 1px solid var(--line-2); position: relative; }
 .plan-card .thumb .tag { position: absolute; top: 8px; left: 8px; }
@@ -244,9 +253,24 @@ h3 { font-size: 14px; }
 .pin-row:hover { background: #faf9f6; }
 .pin-row.sel { background: var(--blue-soft); }
 .pin-row .pin-ico { flex: none; margin-top: 1px; }
+/* liste des mesures = ordre des calques (glisser-déposer) */
+.layer-row { align-items: center; }
+.layer-row .grip { color: var(--ink-3); cursor: grab; display: inline-flex; margin: 0 -4px 0 -4px; }
+.layer-row.dragging { opacity: 0.4; }
+.layer-row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.layer-row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 .viewer-map { position: relative; min-width: 0; min-height: 0; background: #d9dbdc; }
 .viewer-map .leaflet-container { position: absolute; inset: 0; background: #cfd3d6; font-family: var(--font); cursor: default; }
-.viewer-map.tool .leaflet-container { cursor: crosshair; }
+/* Curseur de saisie rouge à liseré blanc : visible sur les traits noirs du plan comme sur les aplats */
+.viewer-map.tool .leaflet-container { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><g fill='none' stroke-linecap='square'><path d='M16 2v10M16 20v10M2 16h10M20 16h10' stroke='white' stroke-width='4'/><path d='M16 2v10M16 20v10M2 16h10M20 16h10' stroke='%23e11d2e' stroke-width='2'/><circle cx='16' cy='16' r='1.6' fill='%23e11d2e' stroke='white' stroke-width='1'/></g></svg>") 16 16, crosshair; }
+/* Modification des mesures (outil Sélection) */
+.viewer-map .plan-host[data-hover="vertex"] .leaflet-container { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><circle cx='12' cy='12' r='7' fill='none' stroke='white' stroke-width='4'/><circle cx='12' cy='12' r='7' fill='none' stroke='%23e11d2e' stroke-width='2'/><circle cx='12' cy='12' r='1.5' fill='%23e11d2e'/></svg>") 12 12, move; }
+.viewer-map .plan-host[data-hover="body"] .leaflet-container { cursor: move; }
+.viewer-map .plan-host[data-hover="measure"] .leaflet-container { cursor: pointer; }
+.viewer-map .plan-host[data-hover="grabbing"] .leaflet-container { cursor: grabbing; }
+.viewer-map .plan-host[data-hover="vertex"] .leaflet-interactive,
+.viewer-map .plan-host[data-hover="body"] .leaflet-interactive,
+.viewer-map .plan-host[data-hover="grabbing"] .leaflet-interactive { cursor: inherit; }
 .viewer-panel { border-left: 1px solid var(--line); background: var(--card); overflow: auto; min-height: 0; }
 .panel-head { padding: 12px 14px; border-bottom: 1px solid var(--line-2); display: flex; align-items: center; gap: 8px; position: sticky; top: 0; background: var(--card); z-index: 2; }
 .panel-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }

@@ -55,6 +55,17 @@ CREATE INDEX ix_cli_cl ON checklist_items(checklist_id);
   /* 2 — notes sur les mesures */ `
 ALTER TABLE measurements ADD COLUMN notes TEXT;
 `,
+  /* 3 — ordre d'affichage des mesures, dossiers de plans */ `
+ALTER TABLE measurements ADD COLUMN ordre INTEGER NOT NULL DEFAULT 0;
+UPDATE measurements SET ordre = (
+  SELECT count(*) FROM measurements m2
+  WHERE m2.plan_version_id = measurements.plan_version_id
+    AND (m2.created_at < measurements.created_at OR (m2.created_at = measurements.created_at AND m2.id < measurements.id))
+);
+CREATE TABLE plan_folders (${BASE}, project_id TEXT NOT NULL, nom TEXT NOT NULL, ordre INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX ix_plan_folders_project ON plan_folders(project_id);
+ALTER TABLE plans ADD COLUMN folder_id TEXT;
+`,
 ];
 
 /** Applique les migrations manquantes via un exécuteur de script SQL. */

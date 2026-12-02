@@ -20,9 +20,10 @@ export const exportBundleSchema = z.object({
   /** Modèles de checklists utilisés */
   checklist_templates: z.array(row).default([]),
   files: z.array(row),
-  tables: z.object(Object.fromEntries(PROJECT_TABLES.map((t) => [t, z.array(row)])) as Record<
+  /* Les tables ajoutées après la v1 (ex. plan_folders) peuvent manquer dans les anciens exports. */
+  tables: z.object(Object.fromEntries(PROJECT_TABLES.map((t) => [t, z.array(row).default([])])) as Record<
     (typeof PROJECT_TABLES)[number],
-    z.ZodArray<typeof row>
+    z.ZodDefault<z.ZodArray<typeof row>>
   >),
 });
 export type ExportBundle = z.infer<typeof exportBundleSchema>;

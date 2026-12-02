@@ -50,12 +50,22 @@ export const projectCompanies = sqliteTable("project_companies", {
   lot_id: text("lot_id"),
 });
 
+/** Dossiers de rangement des plans d'un chantier. */
+export const planFolders = sqliteTable("plan_folders", {
+  ...base,
+  project_id: text("project_id").notNull(),
+  nom: text("nom").notNull(),
+  ordre: integer("ordre").notNull().default(0),
+});
+
 export const plans = sqliteTable("plans", {
   ...base,
   project_id: text("project_id").notNull(),
   nom: text("nom").notNull(),
   niveau: text("niveau"),
   ordre: integer("ordre").notNull().default(0),
+  /** Dossier de rangement (null = racine) */
+  folder_id: text("folder_id"),
 });
 
 export const planVersions = sqliteTable("plan_versions", {
@@ -101,6 +111,8 @@ export const measurements = sqliteTable("measurements", {
   libelle: text("libelle"),
   couleur: text("couleur"),
   notes: text("notes"),
+  /** Niveau d'affichage (calque) : la mesure de plus grand ordre est dessinée au-dessus */
+  ordre: integer("ordre").notNull().default(0),
 });
 
 export const tickets = sqliteTable("tickets", {
@@ -206,6 +218,7 @@ export type Project = typeof projects.$inferSelect;
 export type Lot = typeof lots.$inferSelect;
 export type Company = typeof companies.$inferSelect;
 export type ProjectCompany = typeof projectCompanies.$inferSelect;
+export type PlanFolder = typeof planFolders.$inferSelect;
 export type Plan = typeof plans.$inferSelect;
 export type PlanVersion = typeof planVersions.$inferSelect;
 export type PlanCalibration = typeof planCalibrations.$inferSelect;
@@ -223,6 +236,7 @@ export type FileRow = typeof files.$inferSelect;
 export const PROJECT_TABLES = [
   "lots",
   "project_companies",
+  "plan_folders",
   "plans",
   "plan_versions",
   "plan_calibrations",

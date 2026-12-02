@@ -45,6 +45,36 @@ describe("schéma Drizzle ↔ migrations SQL", () => {
       names.push(getTableName(table));
       await db.select().from(table).limit(1);
     }
-    expect(names.length).toBe(17);
+    expect(names.length).toBe(18);
+  });
+});
+
+describe("migration 3 — ordre des mesures", () => {
+  it("numérote les mesures existantes dans l'ordre de création, par version de plan", async () => {
+    const SQL = await initSqlJs();
+    const raw = new SQL.Database();
+    let v = 0;
+    // migrations 1 et 2 seulement
+    for (const m of MIGRATIONS.slice(0, 2)) raw.exec(`BEGIN;${m};PRAGMA user_version=${++v};COMMIT;`);
+    const ins = (id: string, pv: string, t: string) =>
+      raw.exec(`INSERT INTO measurements (id, created_at, updated_at, plan_version_id, type, points) VALUES ('${id}', '${t}', '${t}', '${pv}', 'distance', '[]')`);
+    ins("c", "A", "2026-01-03");
+    ins("a", "A", "2026-01-01");
+    ins("b", "A", "2026-01-02");
+    ins("z", "B", "2026-01-05");
+    await migrate(async () => raw.exec("PRAGMA user_version")[0].values[0][0] as number, async (s) => { raw.exec(s); });
+    const rows = raw.exec("SELECT id, ordre FROM measurements ORDER BY id")[0].values;
+    expect(rows).toEqual([["a", 0], ["b", 1], ["c", 2], ["z", 0]]);
+    expect(raw.exec("SELECT folder_id FROM plans").length).toBe(0);
+  });
+});
+
+describe("format d'export", () => {
+  it("accepte un export antérieur sans la table plan_folders", async () => {
+    const { exportBundleSchema, PROJECT_TABLES } = await import("../src");
+    const tables = Object.fromEntries(PROJECT_TABLES.filter((t) => t !== "plan_folders").map((t) => [t, []]));
+    const r = exportBundleSchema.safeParse({ format: "jalon/chantier", version: 1, exported_at: "x", project: { id: "p" }, companies: [], files: [], tables });
+    expect(r.success).toBe(true);
+    expect(r.success && r.data.tables.plan_folders).toEqual([]);
   });
 });

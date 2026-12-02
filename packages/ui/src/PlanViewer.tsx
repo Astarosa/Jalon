@@ -4,7 +4,7 @@
  * Repère Leaflet `CRS.Simple` où 1 unité = 1 point PDF (lat = -y, lng = x).
  * Toutes les coordonnées échangées avec l'extérieur sont relatives (0..1).
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import { niceScaleBar, type Dims, type Pt, type Rect } from "@chantier/core";
 
@@ -49,7 +49,15 @@ export interface PlanViewerProps {
    * Sans ce rappel, les mesures ne sont pas modifiables sur le plan.
    */
   onMeasureEdit?: (id: string, pts: Pt[]) => void;
+  /**
+   * Demande de prolongement d'une longueur cumulée (bouton « Prolonger » de sa fiche), avec l'outil
+   * Longueur cumulée actif : le tracé repart de l'extrémité choisie et les points ajoutés modifient
+   * la même mesure. Changer `key` pour relancer une demande.
+   */
+  extendRequest?: { id: string; atStart: boolean; key: number } | null;
   onZoneClick?: (id: string) => void;
+  /** Modification du cadre de la zone sélectionnée (outil Sélection) : coins pour la redimensionner, bord pour la déplacer. */
+  onZoneEdit?: (id: string, rect: Rect) => void;
   onBackgroundClick?: () => void;
   focus?: { x: number; y: number; key: number } | null;
   /**
@@ -141,12 +149,21 @@ export function PlanViewer(props: PlanViewerProps) {
     draw: L.LayerGroup; snapMark: L.Marker; drawing: L.LatLng[]; cursor: L.LatLng | null; live: L.Tooltip;
     /** Géométries en cours de modification (affichées à la place de celles reçues, jusqu'à leur mise à jour) */
     override: Map<string, { pts: Pt[]; base: string }>;
+    /** Idem pour les cadres de zones */
+    zoneOverride: Map<string, { rect: Rect; base: string }>;
+    drawZones: () => void;
     /** Prolongement d'une longueur existante avec l'outil Longueur cumulée */
     extend: { id: string; atStart: boolean; base: number } | null;
     drawMeasures: () => void;
     resetDraft: () => void;
+    finish: () => void;
+    undoPoint: () => void;
+    startExtend: (id: string, atStart: boolean) => void;
     measureAt: (cp: L.Point) => ViewerMeasure | null;
   } | null>(null);
+  /** État du tracé en cours, pour la barre Valider / Retirer / Annuler */
+  const [draft, setDraft] = useState<{ n: number; can: boolean; undo: boolean; ext: string | null; validate: boolean } | null>(null);
+  const draftKey = useRef("");
 
   const { w, h } = props.dims;
   const s0 = useRef<{ renderHd?: () => void }>({}).current;
@@ -236,8 +253,10 @@ export function PlanViewer(props: PlanViewerProps) {
       map, loupe, snapMark, live, drawing: [] as L.LatLng[], cursor: null as L.LatLng | null,
       zones: L.layerGroup().addTo(map), meas: L.layerGroup().addTo(map), lines: L.layerGroup().addTo(map),
       pins: L.layerGroup().addTo(map), draw: L.layerGroup().addTo(map),
-      override: new Map<string, { pts: Pt[]; base: string }>(), extend: null as { id: string; atStart: boolean; base: number } | null,
-      drawMeasures: () => {}, resetDraft: () => {}, measureAt: (() => null) as (cp: L.Point) => ViewerMeasure | null,
+      override: new Map<string, { pts: Pt[]; base: string }>(),
+      zoneOverride: new Map<string, { rect: Rect; base: string }>(), drawZones: () => {}, extend: null as { id: string; atStart: boolean; base: number } | null,
+      drawMeasures: () => {}, resetDraft: () => {}, finish: () => {}, undoPoint: () => {}, startExtend: (() => {}) as (id: string, atStart: boolean) => void,
+      measureAt: (() => null) as (cp: L.Point) => ViewerMeasure | null,
     };
     st.current = s;
 
@@ -309,26 +328,97 @@ export function PlanViewer(props: PlanViewerProps) {
       }
     };
 
+    // ------------------------------------------------------------- zones
+    const zones = () => pr.current.zones ?? [];
+    const rectOf = (z: ViewerZone): Rect => s.zoneOverride.get(z.id)?.rect ?? z.rect;
+    const norm = (r: Rect): Rect => ({ x0: Math.min(r.x0, r.x1), y0: Math.min(r.y0, r.y1), x1: Math.max(r.x0, r.x1), y1: Math.max(r.y0, r.y1) });
+    /** Coins dans l'ordre : haut-gauche, haut-droit, bas-droit, bas-gauche */
+    const cornersOf = (r: Rect): Pt[] => {
+      const n = norm(r);
+      return [{ x: n.x0, y: n.y0 }, { x: n.x1, y: n.y0 }, { x: n.x1, y: n.y1 }, { x: n.x0, y: n.y1 }];
+    };
+    const zoneEditable = () => pr.current.tool === "select" && !!pr.current.onZoneEdit;
+    const selZone = () => (zoneEditable() ? zones().find((z) => z.selected) ?? null : null);
+    const hitZoneCorner = (cp: L.Point): { z: ViewerZone; i: number } | null => {
+      const z = selZone();
+      if (!z) return null;
+      const i = cornersOf(rectOf(z)).findIndex((c) => cpOf(c).distanceTo(cp) <= HIT_VERTEX);
+      return i < 0 ? null : { z, i };
+    };
+    const hitZoneEdge = (cp: L.Point): ViewerZone | null => {
+      const z = selZone();
+      if (!z) return null;
+      const ps = cornersOf(rectOf(z)).map(cpOf);
+      return ps.some((p, i) => distToSegment(cp, p, ps[(i + 1) % 4]) <= HIT_LINE) ? z : null;
+    };
+    const setZoneOverride = (id: string, rect: Rect) => {
+      const z = zones().find((x) => x.id === id);
+      s.zoneOverride.set(id, { rect, base: s.zoneOverride.get(id)?.base ?? JSON.stringify(z?.rect ?? null) });
+    };
+
+    s.drawZones = () => {
+      s.zones.clearLayers();
+      const interactive = pr.current.tool === "select";
+      for (const z of zones()) {
+        const rect = rectOf(z);
+        const r = L.rectangle(L.latLngBounds(toLL({ x: rect.x0, y: rect.y0 }), toLL({ x: rect.x1, y: rect.y1 })), {
+          color: "#1e5aa8", weight: z.selected ? 3 : 1.5, dashArray: "7 5", fillOpacity: z.selected ? 0.08 : 0.03, interactive,
+        });
+        r.on("click", (e: L.LeafletMouseEvent) => {
+          L.DomEvent.stopPropagation(e);
+          // une mesure tracée dans la zone reste prioritaire
+          const m = s.measureAt(e.containerPoint);
+          if (m) pr.current.onMeasureClick?.(m.id);
+          else pr.current.onZoneClick?.(z.id);
+        });
+        r.addTo(s.zones);
+        L.tooltip({ permanent: true, direction: "right", className: "zone-label", offset: [0, 10], interactive: false })
+          .setLatLng(toLL({ x: Math.min(rect.x0, rect.x1), y: Math.min(rect.y0, rect.y1) }))
+          .setContent(z.label)
+          .addTo(s.zones);
+        if (z.selected && zoneEditable())
+          for (const c of cornersOf(rect))
+            L.circleMarker(toLL(c), { radius: 5, color: "#1e5aa8", fillColor: "#fff", fillOpacity: 1, weight: 2.5, interactive: false }).addTo(s.zones);
+      }
+    };
+
     // ----------------------------------------- modification à la souris (outil Sélection)
-    let drag: { id: string; mode: "vertex" | "body"; i: number; start: L.Point; startLL: L.LatLng; startPts: Pt[]; moved: boolean } | null = null;
+    let drag: {
+      kind: "measure" | "zone"; id: string; mode: "vertex" | "body"; i: number; start: L.Point; startLL: L.LatLng; startPts: Pt[]; moved: boolean;
+    } | null = null;
     let swallowClick = false;
     const setHover = (v: string) => {
       if (host.current && host.current.dataset.hover !== v) host.current.dataset.hover = v;
     };
+    /** Élément saisissable sous le curseur : sommets, puis tracé de la mesure sélectionnée, puis cadre de la zone sélectionnée. */
+    const grabAt = (cp: L.Point): { kind: "measure" | "zone"; id: string; mode: "vertex" | "body"; i: number; pts: Pt[] } | null => {
+      if (pr.current.tool !== "select") return null;
+      if (pr.current.onMeasureEdit) {
+        const v = hitVertex(cp);
+        if (v) return { kind: "measure", id: v.m.id, mode: "vertex", i: v.i, pts: ptsOf(v.m) };
+      }
+      const zc = hitZoneCorner(cp);
+      if (zc) return { kind: "zone", id: zc.z.id, mode: "vertex", i: zc.i, pts: cornersOf(rectOf(zc.z)) };
+      const sel = pr.current.onMeasureEdit ? measures().find((m) => m.selected) : undefined;
+      // le tracé de la mesure sélectionnée, ou son intérieur si aucun autre trait n'est sous le curseur
+      if (sel && (hitStroke(cp, sel) || (hitInside(cp, sel) && measureAt(cp)?.id === sel.id)))
+        return { kind: "measure", id: sel.id, mode: "body", i: -1, pts: ptsOf(sel) };
+      if (!measureAt(cp)) {
+        const ze = hitZoneEdge(cp);
+        if (ze) return { kind: "zone", id: ze.id, mode: "body", i: -1, pts: cornersOf(rectOf(ze)) };
+      }
+      return null;
+    };
     const onPointerDown = (e: PointerEvent) => {
-      if (pr.current.tool !== "select" || e.button !== 0 || !pr.current.onMeasureEdit) return;
+      if (pr.current.tool !== "select" || e.button !== 0) return;
       if ((e.target as Element).closest?.(".leaflet-marker-icon, .leaflet-control")) return;
       const cp = map.mouseEventToContainerPoint(e as unknown as MouseEvent);
-      const v = hitVertex(cp);
-      const sel = measures().find((m) => m.selected);
-      // le tracé de la mesure sélectionnée, ou son intérieur si aucun autre trait n'est sous le curseur
-      const bodyHit = sel && (hitStroke(cp, sel) || (hitInside(cp, sel) && measureAt(cp)?.id === sel.id));
-      const target = v ? { m: v.m, mode: "vertex" as const, i: v.i } : sel && bodyHit ? { m: sel, mode: "body" as const, i: -1 } : null;
+      const target = grabAt(cp);
       if (!target) return;
       e.stopPropagation();
       e.preventDefault();
       (document.activeElement as HTMLElement | null)?.blur?.(); // enregistre un libellé en cours de saisie
-      drag = { id: target.m.id, mode: target.mode, i: target.i, start: cp, startLL: map.containerPointToLatLng(cp), startPts: ptsOf(target.m), moved: false };
+      drag = { kind: target.kind, id: target.id, mode: target.mode, i: target.i, start: cp, startLL: map.containerPointToLatLng(cp), startPts: target.pts, moved: false };
       setHover("grabbing");
       window.addEventListener("pointermove", onPointerMove);
       window.addEventListener("pointerup", onPointerUp);
@@ -341,6 +431,22 @@ export function PlanViewer(props: PlanViewerProps) {
       drag.moved = true;
       let ll = map.containerPointToLatLng(cp);
       let pts: Pt[];
+      if (drag.kind === "zone") {
+        let rect: Rect;
+        if (drag.mode === "vertex") {
+          // coin déplacé ; le coin opposé reste fixe
+          const o = drag.startPts[(drag.i + 2) % 4], q = toRel(ll);
+          rect = norm({ x0: o.x, y0: o.y, x1: q.x, y1: q.y });
+        } else {
+          const dx = (ll.lng - drag.startLL.lng) / w, dy = -(ll.lat - drag.startLL.lat) / h;
+          const a = drag.startPts[0], b = drag.startPts[2];
+          rect = { x0: a.x + dx, y0: a.y + dy, x1: b.x + dx, y1: b.y + dy };
+        }
+        const c = (v: number) => Math.min(1, Math.max(0, v));
+        setZoneOverride(drag.id, { x0: c(rect.x0), y0: c(rect.y0), x1: c(rect.x1), y1: c(rect.y1) });
+        s.drawZones();
+        return;
+      }
       if (drag.mode === "vertex") {
         const r = snapTo(ll, { id: drag.id, i: drag.i }, true);
         ll = r.ll;
@@ -368,6 +474,17 @@ export function PlanViewer(props: PlanViewerProps) {
       if (!d) return;
       swallowClick = true;
       setTimeout(() => (swallowClick = false), 60);
+      if (d.kind === "zone") {
+        const rect = s.zoneOverride.get(d.id)?.rect;
+        // un cadre réduit à presque rien est refusé (clic involontaire sur un coin)
+        if (d.moved && rect && rect.x1 - rect.x0 > 0.002 && rect.y1 - rect.y0 > 0.002) pr.current.onZoneEdit?.(d.id, rect);
+        else {
+          s.zoneOverride.delete(d.id);
+          s.drawZones();
+          if (!d.moved) pr.current.onZoneClick?.(d.id);
+        }
+        return;
+      }
       const pts = s.override.get(d.id)?.pts;
       if (d.moved && pts) pr.current.onMeasureEdit?.(d.id, pts);
       else {
@@ -416,7 +533,27 @@ export function PlanViewer(props: PlanViewerProps) {
     };
     const snapped = (ll: L.LatLng) => snapTo(ll, null);
 
+    /** Le tracé en cours peut-il être validé ? */
+    const canFinish = () => {
+      const tool = pr.current.tool, n = s.drawing.length;
+      if (s.extend) return n > s.extend.base;
+      return (tool === "polyligne" && n >= 2) || (tool === "surface" && n >= 3);
+    };
+    const publishDraft = () => {
+      const tool = pr.current.tool;
+      const measuring = tool === "distance" || tool === "polyligne" || tool === "surface";
+      const n = s.drawing.length;
+      const ext = s.extend ? (measures().find((m) => m.id === s.extend!.id)?.name || "la longueur") : null;
+      // la distance se termine d'elle-même au second point : pas de bouton Valider
+      const next = measuring && n ? { n, can: canFinish(), undo: s.extend ? n > s.extend.base : n > 0, ext, validate: tool !== "distance" } : null;
+      const key = JSON.stringify(next);
+      if (key !== draftKey.current) {
+        draftKey.current = key;
+        setDraft(next);
+      }
+    };
     const redrawDraft = () => {
+      publishDraft();
       s.draw.clearLayers();
       const tool = pr.current.tool;
       const pts = s.cursor ? [...s.drawing, s.cursor] : [...s.drawing];
@@ -459,6 +596,24 @@ export function PlanViewer(props: PlanViewerProps) {
       redrawDraft();
       if (hadExt) s.drawMeasures();
     };
+    s.finish = () => {
+      if (canFinish()) finish();
+    };
+    s.undoPoint = () => {
+      // en prolongement, on ne retire que les points ajoutés
+      if (s.extend ? s.drawing.length <= s.extend.base : !s.drawing.length) return;
+      s.drawing.pop();
+      redrawDraft();
+    };
+    s.startExtend = (id, atStart) => {
+      const m = measures().find((x) => x.id === id);
+      if (!m || m.type !== "polyligne" || m.pts.length < 2) return;
+      const pts = ptsOf(m);
+      s.extend = { id, atStart, base: pts.length };
+      s.drawing = (atStart ? [...pts].reverse() : pts).map(toLL);
+      s.drawMeasures();
+      redrawDraft();
+    };
 
     map.on("click", (e: L.LeafletMouseEvent) => {
       const tool = pr.current.tool;
@@ -467,23 +622,6 @@ export function PlanViewer(props: PlanViewerProps) {
         if (m) pr.current.onMeasureClick?.(m.id);
         else pr.current.onBackgroundClick?.();
         return;
-      }
-      // Longueur cumulée : un premier clic sur l'extrémité d'une longueur existante la prolonge
-      if (tool === "polyligne" && !s.drawing.length && pr.current.onMeasureEdit && !e.originalEvent.altKey) {
-        for (const m of topDown()) {
-          if (m.type !== "polyligne") continue;
-          const pts = ptsOf(m);
-          if (pts.length < 2) continue;
-          const atStart = cpOf(pts[0]).distanceTo(e.containerPoint) <= HIT_VERTEX;
-          const atEnd = cpOf(pts[pts.length - 1]).distanceTo(e.containerPoint) <= HIT_VERTEX;
-          if (!atStart && !atEnd) continue;
-          const seq = atEnd ? pts : [...pts].reverse();
-          s.extend = { id: m.id, atStart: !atEnd, base: pts.length };
-          s.drawing = seq.map(toLL);
-          s.drawMeasures();
-          redrawDraft();
-          return;
-        }
       }
       const { ll } = snapped(e.latlng);
       const last = s.drawing[s.drawing.length - 1];
@@ -494,8 +632,7 @@ export function PlanViewer(props: PlanViewerProps) {
       else redrawDraft();
     });
     map.on("dblclick", () => {
-      const tool = pr.current.tool;
-      if ((tool === "polyligne" && s.drawing.length >= 2) || (tool === "surface" && s.drawing.length >= 3)) finish();
+      if (canFinish()) finish();
     });
 
     const LOUPE = 170;
@@ -551,13 +688,11 @@ export function PlanViewer(props: PlanViewerProps) {
     map.on("mousemove", (e: L.LeafletMouseEvent) => {
       const tool = pr.current.tool;
       if (tool === "select") {
-        if (drag || !pr.current.measures?.length) return;
+        if (drag) return;
         const cp = e.containerPoint;
-        if (pr.current.onMeasureEdit && hitVertex(cp)) setHover("vertex");
-        else {
-          const m = measureAt(cp);
-          setHover(!m ? "" : m.selected && pr.current.onMeasureEdit ? "body" : "measure");
-        }
+        // main ouverte : élément saisissable (sommet, coin, élément sélectionné) ; main : élément cliquable
+        if (grabAt(cp)) setHover("grab");
+        else setHover(measureAt(cp) ? "pointer" : "");
         return;
       }
       const r = snapped(e.latlng);
@@ -600,17 +735,18 @@ export function PlanViewer(props: PlanViewerProps) {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
       if (pr.current.tool === "select") return;
+      // preventDefault : un bouton qui a le focus (ex. l'outil qu'on vient de choisir) ne doit pas
+      // recevoir la touche — Entrée « cliquerait » le bouton et désactiverait l'outil en perdant le tracé.
       if (e.key === "Escape") {
+        e.preventDefault();
         if (s.drawing.length) s.resetDraft();
         else pr.current.onCancelTool?.();
       } else if (e.key === "Enter") {
-        const tool = pr.current.tool;
-        if ((tool === "polyligne" && s.drawing.length >= 2) || (tool === "surface" && s.drawing.length >= 3)) finish();
+        e.preventDefault();
+        s.finish();
       } else if (e.key === "Backspace") {
-        // en prolongement, on ne retire que les points ajoutés
-        if (s.extend && s.drawing.length <= s.extend.base) return;
-        s.drawing.pop();
-        redrawDraft();
+        e.preventDefault();
+        s.undoPoint();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -656,6 +792,13 @@ export function PlanViewer(props: PlanViewerProps) {
     else if (host.current) host.current.dataset.hover = "";
   }, [props.tool]);
 
+  // --------------------------------------------------- demande de prolongement
+  useEffect(() => {
+    const r = props.extendRequest;
+    if (r && props.tool === "polyligne") st.current?.startExtend(r.id, r.atStart);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.extendRequest?.key]);
+
   // --------------------------------------------------------- rendu net prêt
   useEffect(() => {
     s0.renderHd?.();
@@ -697,25 +840,12 @@ export function PlanViewer(props: PlanViewerProps) {
   useEffect(() => {
     const s = st.current;
     if (!s) return;
-    s.zones.clearLayers();
-    const interactive = props.tool === "select";
-    for (const z of props.zones ?? []) {
-      const r = L.rectangle(L.latLngBounds(toLL({ x: z.rect.x0, y: z.rect.y0 }), toLL({ x: z.rect.x1, y: z.rect.y1 })), {
-        color: "#1e5aa8", weight: z.selected ? 3 : 1.5, dashArray: "7 5", fillOpacity: z.selected ? 0.08 : 0.03, interactive,
-      });
-      r.on("click", (e: L.LeafletMouseEvent) => {
-        L.DomEvent.stopPropagation(e);
-        // une mesure tracée dans la zone reste prioritaire
-        const m = s.measureAt(e.containerPoint);
-        if (m) pr.current.onMeasureClick?.(m.id);
-        else pr.current.onZoneClick?.(z.id);
-      });
-      r.addTo(s.zones);
-      L.tooltip({ permanent: true, direction: "right", className: "zone-label", offset: [0, 10], interactive: false })
-        .setLatLng(toLL({ x: Math.min(z.rect.x0, z.rect.x1), y: Math.min(z.rect.y0, z.rect.y1) }))
-        .setContent(z.label)
-        .addTo(s.zones);
+    // un cadre modifié affiché en attente est abandonné dès que la zone enregistrée a changé
+    for (const [id, o] of s.zoneOverride) {
+      const z = (props.zones ?? []).find((x) => x.id === id);
+      if (!z || JSON.stringify(z.rect) !== o.base) s.zoneOverride.delete(id);
     }
+    s.drawZones();
     (s as unknown as { updateScale: () => void }).updateScale?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.zones, props.tool, w, h]);
@@ -755,6 +885,23 @@ export function PlanViewer(props: PlanViewerProps) {
       <div ref={loupeHost} className="loupe" style={{ display: "none", left: 0, top: 0 }} />
       <div style={{ position: "absolute", left: 12, bottom: 14, zIndex: 1000 }}><div ref={scaleHost} className="scalebar" /></div>
       <div ref={hintRef} />
+      {draft && (
+        <div className="draft-bar" onMouseDown={(e) => e.stopPropagation()}>
+          <span className="draft-info">{draft.ext ? <>Prolongement de « {draft.ext} »</> : <>{draft.n} point{draft.n > 1 ? "s" : ""}</>}</span>
+          {draft.validate ? (
+            <button className="draft-btn ok" disabled={!draft.can} onClick={() => st.current?.finish()} title="Entrée ou double-clic">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="m4 12.5 5 5L20 6.5" /></svg>
+              Valider <kbd>Entrée</kbd>
+            </button>
+          ) : null}
+          <button className="draft-btn" disabled={!draft.undo} onClick={() => st.current?.undoPoint()} title="Retire le dernier point posé">
+            Retirer le dernier point <kbd>⌫</kbd>
+          </button>
+          <button className="draft-btn danger" onClick={() => st.current?.resetDraft()} title={draft.ext ? "La longueur reste telle qu'elle était" : "Abandonne ce tracé"}>
+            {draft.ext ? "Annuler le prolongement" : "Annuler le tracé"} <kbd>Échap</kbd>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

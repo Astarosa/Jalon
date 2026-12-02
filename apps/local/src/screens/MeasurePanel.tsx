@@ -6,8 +6,10 @@ import { deleteMeasurement, saveMeasurement, type Calibration, type MeasurementP
 const COLORS = ["#e8590c", "#1e5aa8", "#2e9a5b", "#9333ea", "#c73a3a", "#17202a"];
 const TYPES: Record<string, string> = { distance: "Distance", polyligne: "Longueur cumulée", surface: "Surface" };
 
-export function MeasurePanel({ id, measures, dims, cals, tickets, onClose }: {
+export function MeasurePanel({ id, measures, dims, cals, tickets, onClose, onExtend }: {
   id: string; measures: MeasurementP[]; dims: Dims; cals: Calibration[]; tickets: Ticket[]; onClose: () => void;
+  /** Prolonger la longueur cumulée depuis sa fin (false) ou son début (true) */
+  onExtend?: (atStart: boolean) => void;
 }) {
   const m = measures.find((x) => x.id === id);
   const [libelle, setLibelle] = useState(m?.libelle ?? "");
@@ -37,6 +39,15 @@ export function MeasurePanel({ id, measures, dims, cals, tickets, onClose }: {
             {cal ? <>Échelle : {cal.zone ? `zone « ${cal.nom} »` : "page"} · 1/{Math.round(ratioFromMpp(cal.metres_par_point))}</> : "Aucun étalonnage à cet endroit"}
           </div>
         </div>
+        {m.type === "polyligne" && onExtend && (
+          <div className="field">
+            <span>Prolonger cette longueur</span>
+            <div className="row" style={{ gap: 6 }}>
+              <button className="btn sm grow" onClick={() => onExtend(false)} title="Ajoute des points après le dernier sommet"><Icon name="polyline" size={14} />Depuis la fin</button>
+              <button className="btn sm grow" onClick={() => onExtend(true)} title="Ajoute des points avant le premier sommet"><Icon name="polyline" size={14} />Depuis le début</button>
+            </div>
+          </div>
+        )}
         {r.zonesMelangees && <div className="callout warn">Les points de cette mesure sont dans des zones d'échelles différentes : la valeur utilise l'échelle du premier point.</div>}
         <Field label="Libellé"><input className="input" value={libelle} placeholder="ex. Fissure façade nord" onChange={(e) => setLibelle(e.target.value)} onBlur={() => libelle !== (m.libelle ?? "") && upd({ libelle: libelle || null })} /></Field>
         <div className="field">

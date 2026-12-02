@@ -12,9 +12,9 @@ Elle sert de solution d'attente avant le produit collaboratif (multi-utilisateur
 | Lots et entreprises | Carnet d'entreprises global, affectation entreprise ↔ lot par chantier, couleurs de lots |
 | Plans PDF | Import multi-pages, découpage en tuiles (affichage fluide des A0), **indices de plan** (A, B…), rangement en **dossiers** (glisser-déposer) |
 | Échelle | Lecture automatique de l'échelle intégrée au PDF (`/VP /Measure`), **saisie « 1/100 »**, **étalonnage sur deux points** avec loupe, **mesure de contrôle** et écart en % |
-| Zones d'étalonnage | Plusieurs échelles sur une même page (détail au 1/20, coupe…) : la plus petite zone contenant le point s'applique |
+| Zones d'étalonnage | Plusieurs échelles sur une même page (détail au 1/20, coupe…) : la plus petite zone contenant le point s'applique ; cadre modifiable sur le plan (coins, déplacement) |
 | Accrochage | Les clics s'aimantent aux extrémités et milieux des traits vectoriels du PDF, et aux sommets des mesures existantes |
-| Mesures | Distance, longueur cumulée, surface + périmètre ; libellé, couleur (palette ou personnalisée : teinte, hexadécimal, RVB), notes, rattachement à un point ; recalcul automatique si l'étalonnage change ; **modification sur le plan** (glisser un sommet, déplacer la mesure, prolonger une longueur cumulée depuis une extrémité) ; **ordre des calques** par glisser-déposer dans la liste |
+| Mesures | Distance, longueur cumulée, surface + périmètre ; libellé, couleur (palette ou personnalisée : teinte, hexadécimal, RVB), notes, rattachement à un point ; recalcul automatique si l'étalonnage change ; **modification sur le plan** (glisser un sommet, déplacer la mesure, prolonger une longueur cumulée depuis sa fiche) ; barre Valider / Retirer le dernier point / Annuler pendant le tracé ; touche Suppr ; **ordre des calques** par glisser-déposer dans la liste |
 | Points | Réserves, observations, tâches ; statuts *Ouvert → Transmis → Envoyé en fabrication → Prêt à poser → Posé → Levé → Contrôlé/clos* ; lot, entreprise, priorité, échéance, localisation ; historique et commentaires ; déplacement de l'épingle par glisser |
 | Photos | Import par glisser-déposer, date EXIF, **annotation** (flèche, cercle, rectangle, trait, main levée, texte) |
 | Checklists | Modèles réutilisables, à ajouter à un point ou à une visite (conforme / non conforme / sans objet + note) |
@@ -46,7 +46,7 @@ Chaque PR et chaque push sur `develop` produisent un installeur de test, téléc
 
 ### Option 2 — sur un PC Windows
 Prérequis (une seule fois) :
-1. [Node.js 22 LTS](https://nodejs.org)
+1. [Node.js 22 LTS](https://nodejs.org) (22.12 ou plus ; version fixée dans `.nvmrc`)
 2. [Rust](https://rustup.rs) (toolchain `stable-x86_64-pc-windows-msvc`)
 3. *Microsoft C++ Build Tools* (charge de travail « Développement Desktop en C++ »)
 4. WebView2 : déjà présent sur Windows 10/11

@@ -16,6 +16,11 @@ const edit = (p, f) => writeFileSync(p, f(readFileSync(p, "utf8")));
 json("apps/local/src-tauri/tauri.conf.json", (o) => (o.version = v));
 json("apps/local/package.json", (o) => (o.version = v));
 json("package.json", (o) => (o.version = v));
+json("package-lock.json", (o) => {
+  o.version = v;
+  if (o.packages?.[""]) o.packages[""].version = v;
+  if (o.packages?.["apps/local"]) o.packages["apps/local"].version = v;
+});
 edit("apps/local/src-tauri/Cargo.toml", (s) => s.replace(/^version = "[^"]+"/m, `version = "${v}"`));
 edit("apps/local/src-tauri/Cargo.lock", (s) => s.replace(/(name = "jalon"\r?\nversion = ")[^"]+"/, `$1${v}"`));
 

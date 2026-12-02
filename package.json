@@ -1,7 +1,10 @@
 {
   "name": "jalon",
   "private": true,
-  "version": "1.3.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "version": "1.4.0",
   "workspaces": [
     "packages/*",
     "apps/*"

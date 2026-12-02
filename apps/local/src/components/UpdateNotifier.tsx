@@ -3,8 +3,8 @@
  * de téléchargement. Les mises à jour sont signées : l'application refuse tout fichier dont la
  * signature ne correspond pas à la clé publique intégrée.
  */
-import { useCallback, useEffect, useState } from "react";
-import { Icon, Progress, useUi } from "@chantier/ui";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { Icon, Modal, Progress, useUi } from "@chantier/ui";
 import { backupNow, isTauri } from "../platform";
 import { APP_VERSION } from "../version";
 
@@ -20,7 +20,7 @@ export function UpdateNotifier() {
   const [update, setUpdate] = useState<NonNullable<UpdateHandle> | null>(null);
   const [hidden, setHidden] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
-  const [showNotes, setShowNotes] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
 
   const run = useCallback(async (manual: boolean) => {
     if (!isTauri()) {
@@ -85,9 +85,24 @@ export function UpdateNotifier() {
       </div>
       {update.body && (
         <>
-          <button className="update-link" onClick={() => setShowNotes(!showNotes)}>{showNotes ? "Masquer les nouveautés" : "Voir les nouveautés"}</button>
-          {showNotes && <div className="update-notes">{update.body}</div>}
+          <div className="update-summary">{firstLines(update.body)}</div>
+          <button className="update-link" onClick={() => setNotesOpen(true)}>Détails</button>
         </>
+      )}
+      {notesOpen && update.body && (
+        <Modal title={`Nouveautés de la version ${update.version}`} onClose={() => setNotesOpen(false)}
+          footer={progress == null ? (
+            <>
+              <button className="btn" onClick={() => setNotesOpen(false)}>Fermer</button>
+              <button className="btn primary" onClick={() => { setNotesOpen(false); install(); }}><Icon name="download" />Télécharger et installer</button>
+            </>
+          ) : <button className="btn" onClick={() => setNotesOpen(false)}>Fermer</button>}>
+          <div className="small muted">
+            Version installée : {APP_VERSION} → {update.version}{update.date ? ` · publiée le ${new Date(update.date).toLocaleDateString("fr-FR")}` : ""}
+          </div>
+          <ReleaseNotes text={update.body} />
+          <div className="small muted">Une sauvegarde de vos données est faite automatiquement avant l'installation.</div>
+        </Modal>
       )}
       {progress == null ? (
         <div className="row end" style={{ marginTop: 10 }}>
@@ -104,4 +119,39 @@ export function UpdateNotifier() {
       )}
     </div>
   );
+}
+
+/** Aperçu des notes dans la carte : les deux premières lignes, sans la mise en forme. */
+function firstLines(text: string): string {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/^\s*(?:[-*]|#+)\s*/, "").replace(/\*\*/g, "").trim()).filter(Boolean);
+  return lines.slice(0, 2).join(" · ") + (lines.length > 2 ? " …" : "");
+}
+
+/** Gras **texte** et code `texte` dans une ligne de notes. */
+function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean).map((part, i) =>
+    part.startsWith("**") ? <b key={i}>{part.slice(2, -2)}</b> : part.startsWith("`") ? <code key={i}>{part.slice(1, -1)}</code> : <Fragment key={i}>{part}</Fragment>);
+}
+
+/** Notes de version (entrée de CHANGELOG.md) : titres « # … », listes « - … », paragraphes. */
+export function ReleaseNotes({ text }: { text: string }) {
+  const blocks: ReactNode[] = [];
+  let list: string[] = [];
+  const flush = () => {
+    if (list.length) blocks.push(<ul key={blocks.length}>{list.map((l, i) => <li key={i}>{inline(l)}</li>)}</ul>);
+    list = [];
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const item = /^[-*]\s+(.*)$/.exec(line);
+    const title = /^#{1,6}\s+(.*)$/.exec(line);
+    if (item) list.push(item[1]);
+    else {
+      flush();
+      if (title) blocks.push(<h3 key={blocks.length}>{inline(title[1])}</h3>);
+      else if (line) blocks.push(<p key={blocks.length}>{inline(line)}</p>);
+    }
+  }
+  flush();
+  return <div className="release-notes">{blocks}</div>;
 }

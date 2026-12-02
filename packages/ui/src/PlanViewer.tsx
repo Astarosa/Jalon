@@ -4,7 +4,7 @@
  * Repère Leaflet `CRS.Simple` où 1 unité = 1 point PDF (lat = -y, lng = x).
  * Toutes les coordonnées échangées avec l'extérieur sont relatives (0..1).
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import { niceScaleBar, type Dims, type Pt, type Rect } from "@chantier/core";
 
@@ -49,6 +49,12 @@ export interface PlanViewerProps {
    * Sans ce rappel, les mesures ne sont pas modifiables sur le plan.
    */
   onMeasureEdit?: (id: string, pts: Pt[]) => void;
+  /**
+   * Demande de prolongement d'une longueur cumulée (bouton « Prolonger » de sa fiche), avec l'outil
+   * Longueur cumulée actif : le tracé repart de l'extrémité choisie et les points ajoutés modifient
+   * la même mesure. Changer `key` pour relancer une demande.
+   */
+  extendRequest?: { id: string; atStart: boolean; key: number } | null;
   onZoneClick?: (id: string) => void;
   onBackgroundClick?: () => void;
   focus?: { x: number; y: number; key: number } | null;
@@ -145,8 +151,14 @@ export function PlanViewer(props: PlanViewerProps) {
     extend: { id: string; atStart: boolean; base: number } | null;
     drawMeasures: () => void;
     resetDraft: () => void;
+    finish: () => void;
+    undoPoint: () => void;
+    startExtend: (id: string, atStart: boolean) => void;
     measureAt: (cp: L.Point) => ViewerMeasure | null;
   } | null>(null);
+  /** État du tracé en cours, pour la barre Valider / Retirer / Annuler */
+  const [draft, setDraft] = useState<{ n: number; can: boolean; undo: boolean; ext: string | null; validate: boolean } | null>(null);
+  const draftKey = useRef("");
 
   const { w, h } = props.dims;
   const s0 = useRef<{ renderHd?: () => void }>({}).current;
@@ -237,7 +249,8 @@ export function PlanViewer(props: PlanViewerProps) {
       zones: L.layerGroup().addTo(map), meas: L.layerGroup().addTo(map), lines: L.layerGroup().addTo(map),
       pins: L.layerGroup().addTo(map), draw: L.layerGroup().addTo(map),
       override: new Map<string, { pts: Pt[]; base: string }>(), extend: null as { id: string; atStart: boolean; base: number } | null,
-      drawMeasures: () => {}, resetDraft: () => {}, measureAt: (() => null) as (cp: L.Point) => ViewerMeasure | null,
+      drawMeasures: () => {}, resetDraft: () => {}, finish: () => {}, undoPoint: () => {}, startExtend: (() => {}) as (id: string, atStart: boolean) => void,
+      measureAt: (() => null) as (cp: L.Point) => ViewerMeasure | null,
     };
     st.current = s;
 
@@ -416,7 +429,27 @@ export function PlanViewer(props: PlanViewerProps) {
     };
     const snapped = (ll: L.LatLng) => snapTo(ll, null);
 
+    /** Le tracé en cours peut-il être validé ? */
+    const canFinish = () => {
+      const tool = pr.current.tool, n = s.drawing.length;
+      if (s.extend) return n > s.extend.base;
+      return (tool === "polyligne" && n >= 2) || (tool === "surface" && n >= 3);
+    };
+    const publishDraft = () => {
+      const tool = pr.current.tool;
+      const measuring = tool === "distance" || tool === "polyligne" || tool === "surface";
+      const n = s.drawing.length;
+      const ext = s.extend ? (measures().find((m) => m.id === s.extend!.id)?.name || "la longueur") : null;
+      // la distance se termine d'elle-même au second point : pas de bouton Valider
+      const next = measuring && n ? { n, can: canFinish(), undo: s.extend ? n > s.extend.base : n > 0, ext, validate: tool !== "distance" } : null;
+      const key = JSON.stringify(next);
+      if (key !== draftKey.current) {
+        draftKey.current = key;
+        setDraft(next);
+      }
+    };
     const redrawDraft = () => {
+      publishDraft();
       s.draw.clearLayers();
       const tool = pr.current.tool;
       const pts = s.cursor ? [...s.drawing, s.cursor] : [...s.drawing];
@@ -459,6 +492,24 @@ export function PlanViewer(props: PlanViewerProps) {
       redrawDraft();
       if (hadExt) s.drawMeasures();
     };
+    s.finish = () => {
+      if (canFinish()) finish();
+    };
+    s.undoPoint = () => {
+      // en prolongement, on ne retire que les points ajoutés
+      if (s.extend ? s.drawing.length <= s.extend.base : !s.drawing.length) return;
+      s.drawing.pop();
+      redrawDraft();
+    };
+    s.startExtend = (id, atStart) => {
+      const m = measures().find((x) => x.id === id);
+      if (!m || m.type !== "polyligne" || m.pts.length < 2) return;
+      const pts = ptsOf(m);
+      s.extend = { id, atStart, base: pts.length };
+      s.drawing = (atStart ? [...pts].reverse() : pts).map(toLL);
+      s.drawMeasures();
+      redrawDraft();
+    };
 
     map.on("click", (e: L.LeafletMouseEvent) => {
       const tool = pr.current.tool;
@@ -467,23 +518,6 @@ export function PlanViewer(props: PlanViewerProps) {
         if (m) pr.current.onMeasureClick?.(m.id);
         else pr.current.onBackgroundClick?.();
         return;
-      }
-      // Longueur cumulée : un premier clic sur l'extrémité d'une longueur existante la prolonge
-      if (tool === "polyligne" && !s.drawing.length && pr.current.onMeasureEdit && !e.originalEvent.altKey) {
-        for (const m of topDown()) {
-          if (m.type !== "polyligne") continue;
-          const pts = ptsOf(m);
-          if (pts.length < 2) continue;
-          const atStart = cpOf(pts[0]).distanceTo(e.containerPoint) <= HIT_VERTEX;
-          const atEnd = cpOf(pts[pts.length - 1]).distanceTo(e.containerPoint) <= HIT_VERTEX;
-          if (!atStart && !atEnd) continue;
-          const seq = atEnd ? pts : [...pts].reverse();
-          s.extend = { id: m.id, atStart: !atEnd, base: pts.length };
-          s.drawing = seq.map(toLL);
-          s.drawMeasures();
-          redrawDraft();
-          return;
-        }
       }
       const { ll } = snapped(e.latlng);
       const last = s.drawing[s.drawing.length - 1];
@@ -494,8 +528,7 @@ export function PlanViewer(props: PlanViewerProps) {
       else redrawDraft();
     });
     map.on("dblclick", () => {
-      const tool = pr.current.tool;
-      if ((tool === "polyligne" && s.drawing.length >= 2) || (tool === "surface" && s.drawing.length >= 3)) finish();
+      if (canFinish()) finish();
     });
 
     const LOUPE = 170;
@@ -600,17 +633,18 @@ export function PlanViewer(props: PlanViewerProps) {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
       if (pr.current.tool === "select") return;
+      // preventDefault : un bouton qui a le focus (ex. l'outil qu'on vient de choisir) ne doit pas
+      // recevoir la touche — Entrée « cliquerait » le bouton et désactiverait l'outil en perdant le tracé.
       if (e.key === "Escape") {
+        e.preventDefault();
         if (s.drawing.length) s.resetDraft();
         else pr.current.onCancelTool?.();
       } else if (e.key === "Enter") {
-        const tool = pr.current.tool;
-        if ((tool === "polyligne" && s.drawing.length >= 2) || (tool === "surface" && s.drawing.length >= 3)) finish();
+        e.preventDefault();
+        s.finish();
       } else if (e.key === "Backspace") {
-        // en prolongement, on ne retire que les points ajoutés
-        if (s.extend && s.drawing.length <= s.extend.base) return;
-        s.drawing.pop();
-        redrawDraft();
+        e.preventDefault();
+        s.undoPoint();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -655,6 +689,13 @@ export function PlanViewer(props: PlanViewerProps) {
     if (props.tool === "select") loupeHost.current!.style.display = "none";
     else if (host.current) host.current.dataset.hover = "";
   }, [props.tool]);
+
+  // --------------------------------------------------- demande de prolongement
+  useEffect(() => {
+    const r = props.extendRequest;
+    if (r && props.tool === "polyligne") st.current?.startExtend(r.id, r.atStart);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.extendRequest?.key]);
 
   // --------------------------------------------------------- rendu net prêt
   useEffect(() => {
@@ -755,6 +796,23 @@ export function PlanViewer(props: PlanViewerProps) {
       <div ref={loupeHost} className="loupe" style={{ display: "none", left: 0, top: 0 }} />
       <div style={{ position: "absolute", left: 12, bottom: 14, zIndex: 1000 }}><div ref={scaleHost} className="scalebar" /></div>
       <div ref={hintRef} />
+      {draft && (
+        <div className="draft-bar" onMouseDown={(e) => e.stopPropagation()}>
+          <span className="draft-info">{draft.ext ? <>Prolongement de « {draft.ext} »</> : <>{draft.n} point{draft.n > 1 ? "s" : ""}</>}</span>
+          {draft.validate ? (
+            <button className="draft-btn ok" disabled={!draft.can} onClick={() => st.current?.finish()} title="Entrée ou double-clic">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="m4 12.5 5 5L20 6.5" /></svg>
+              Valider <kbd>Entrée</kbd>
+            </button>
+          ) : null}
+          <button className="draft-btn" disabled={!draft.undo} onClick={() => st.current?.undoPoint()} title="Retire le dernier point posé">
+            Retirer le dernier point <kbd>⌫</kbd>
+          </button>
+          <button className="draft-btn danger" onClick={() => st.current?.resetDraft()} title={draft.ext ? "La longueur reste telle qu'elle était" : "Abandonne ce tracé"}>
+            {draft.ext ? "Annuler le prolongement" : "Annuler le tracé"} <kbd>Échap</kbd>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

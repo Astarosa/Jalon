@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   STATUTS, STATUT_LIST, STATUTS_OUVERTS, TICKET_TYPES, calibrationAt, measure, formatMeasure, formatLength, calibrateTwoPoints, distRel,
-  ratioFromMpp, isEnRetard, type Pt, type Rect, type Statut, type SnapIndex, type MeasureType,
+  ratioFromMpp, isEnRetard, type Pt, type Ticket, type Rect, type Statut, type SnapIndex, type MeasureType,
 } from "@chantier/core";
 import { Icon, PlanViewer, Progress, StatusBadge, useUi, type Tool, type ViewerMeasure, type ViewerPin, type ViewerZone, type ViewerLine } from "@chantier/ui";
 import {
   createTicket, getPlan, getPlanVersion, listAssignments, listCalibrations, listLots, listMeasurements, listPlans,
-  listTickets, saveMeasurement, updateTicket, getProject, type Calibration, type MeasurementP,
+  listTickets, saveMeasurement, updateTicket, getProject, reorderMeasurements, type Calibration, type MeasurementP,
 } from "../data/repo";
+import { exportAnnotatedPlan } from "../exporting/planPdf";
 import { useData } from "../data/useData";
 import { useApp } from "../nav";
 import { platform } from "../platform";
@@ -49,6 +50,8 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
   const [calFlow, setCalFlow] = useState<CalFlow | null>(null);
   const [pickHandler, setPickHandler] = useState<((pts: Pt[]) => void) | null>(null);
   const [viewOverride, setViewOverride] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [dnd, setDnd] = useState<{ id: string; over?: string; after?: boolean } | null>(null);
   const [overrideMeta, setOverrideMeta] = useState<{ meta: TileMeta; w: number; h: number; snap: SnapIndex | null; sha: string; page: number } | null>(null);
 
   const tickets = useData(() => listTickets({ projectId, planVersionId: versionId }), [projectId, versionId]);
@@ -117,8 +120,54 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
   }, [dims.w, dims.h, calsList]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const viewerMeasures: ViewerMeasure[] = useMemo(() => !showMeasures ? [] : (measures ?? []).map((m) => ({
-    id: m.id, type: m.type as MeasureType, pts: m.pts, label: mLabel(m), color: m.couleur ?? undefined, selected: m.id === selMeasure,
+    id: m.id, type: m.type as MeasureType, pts: m.pts, label: mLabel(m), name: m.libelle, color: m.couleur ?? undefined, selected: m.id === selMeasure,
   })), [measures, showMeasures, mLabel, selMeasure]);
+
+  /** Liste des mesures dans l'ordre des calques, la plus haute en premier. */
+  const layerList = useMemo(() => [...(measures ?? [])].reverse(), [measures]);
+
+  const dropMeasure = async (targetId: string, after: boolean) => {
+    const id = dnd?.id;
+    setDnd(null);
+    if (!id || id === targetId || !measures) return;
+    const order = layerList.map((m) => m.id).filter((x) => x !== id);
+    const at = order.indexOf(targetId) + (after ? 1 : 0);
+    order.splice(at, 0, id);
+    await reorderMeasurements([...order].reverse(), measures);
+  };
+
+  const onMeasureEdit = async (id: string, pts: Pt[]) => {
+    const m = measures?.find((x) => x.id === id);
+    if (!m) return;
+    try {
+      await saveMeasurement({ id, plan_version_id: m.plan_version_id, type: m.type, pts });
+    } catch (e) {
+      ui.toast(`Modification non enregistrée : ${e}`, "error");
+      return;
+    }
+    setPanel({ kind: "measure", id });
+    setListTab("mesures");
+  };
+
+  const exportPdf = async () => {
+    if (!version || !plan) return;
+    setExporting(true);
+    try {
+      const path = await exportAnnotatedPlan({
+        project: project?.nom ?? "", plan, version, cals: calsList,
+        withMeasures: showMeasures,
+        withZones: showZones,
+        tickets: filtered.filter((t) => t.x != null && t.y != null),
+        pinColor: (t: Ticket) => colorBy === "lot" ? lotById[t.lot_id ?? ""]?.couleur ?? "#6b7480" : STATUTS[t.statut as Statut]?.couleur ?? "#666",
+      });
+      ui.toast("Plan exporté en PDF", "ok");
+      await platform.openPath(path).catch(() => {});
+    } catch (e) {
+      ui.toast(`Export impossible : ${e}`, "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const zones: ViewerZone[] = useMemo(() => !showZones ? [] : calsList.filter((c) => c.zone).map((c) => ({
     id: c.id, rect: c.zone as Rect, label: `${c.nom ?? "Zone"} · 1/${Math.round(ratioFromMpp(c.metres_par_point))}`,
@@ -178,7 +227,7 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
   const hints: Partial<Record<Tool, React.ReactNode>> = {
     pin: <>Cliquez sur le plan pour placer un point · <kbd>Échap</kbd> annuler</>,
     distance: <>Cliquez deux points · <kbd>Échap</kbd> annuler</>,
-    polyligne: <>Cliquez les sommets · double-clic ou <kbd>Entrée</kbd> pour terminer · <kbd>⌫</kbd> dernier point</>,
+    polyligne: <>Cliquez les sommets · double-clic ou <kbd>Entrée</kbd> pour terminer · <kbd>⌫</kbd> dernier point · cliquez l'extrémité d'une longueur pour la prolonger (<kbd>Alt</kbd>+clic : nouvelle longueur)</>,
     surface: <>Cliquez le contour · double-clic ou <kbd>Entrée</kbd> pour fermer · <kbd>⌫</kbd> dernier point</>,
     calib: <>Cliquez les deux extrémités d'une cote connue (la plus longue possible) · loupe et accrochage actifs</>,
     control: <>Cliquez les deux extrémités d'une seconde cote connue</>,
@@ -218,6 +267,10 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
       ]}>
         <button className={`btn ${panel?.kind === "calib" ? "on" : ""}`} onClick={() => setPanel(panel?.kind === "calib" ? null : { kind: "calib" })}>
           <Icon name="target" />Échelle et zones
+        </button>
+        <button className="btn" disabled={exporting || !version} onClick={exportPdf}
+          title="Plan d'origine (vectoriel) avec les mesures, zones et points affichés, plus une page de légende">
+          <Icon name="pdf" />{exporting ? "Export…" : "Exporter en PDF"}
         </button>
       </Topbar>
       <div className="page flush">
@@ -271,8 +324,22 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
                 </div>
               ))}
               {listTab === "points" && tickets && !filtered.length && <div className="empty small"><div>Aucun point. Utilisez l'outil <b>Point</b> pour en placer.</div></div>}
-              {listTab === "mesures" && measures?.map((m) => (
-                <div key={m.id} className={`pin-row ${m.id === selMeasure ? "sel" : ""}`} onClick={() => setPanel({ kind: "measure", id: m.id })}>
+              {listTab === "mesures" && layerList.map((m) => (
+                <div key={m.id} draggable
+                  className={`pin-row layer-row ${m.id === selMeasure ? "sel" : ""} ${dnd?.id === m.id ? "dragging" : ""} ${dnd?.over === m.id && dnd.id !== m.id ? (dnd.after ? "drop-after" : "drop-before") : ""}`}
+                  onClick={() => setPanel({ kind: "measure", id: m.id })}
+                  onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", m.id); setDnd({ id: m.id }); }}
+                  onDragOver={(e) => {
+                    if (!dnd) return;
+                    e.preventDefault();
+                    const r = e.currentTarget.getBoundingClientRect();
+                    const after = e.clientY > r.top + r.height / 2;
+                    if (dnd.over !== m.id || dnd.after !== after) setDnd({ ...dnd, over: m.id, after });
+                  }}
+                  onDrop={(e) => { e.preventDefault(); dropMeasure(m.id, !!dnd?.after); }}
+                  onDragEnd={() => setDnd(null)}
+                  title="Glisser pour changer l'ordre d'affichage (le haut de la liste est dessiné au-dessus)">
+                  <span className="grip"><Icon name="grip" /></span>
                   <Icon name={m.type === "surface" ? "area" : m.type === "polyligne" ? "polyline" : "ruler"} />
                   <div className="grow"><div className="ellipsis">{m.libelle || (m.type === "surface" ? "Surface" : m.type === "polyligne" ? "Longueur" : "Distance")}</div>
                     <div className="mono small">{formatMeasure(m.type as MeasureType, measure(m.type as MeasureType, m.pts, dims, calsList))}</div></div>
@@ -293,6 +360,7 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
                 onPinClick={(id) => setPanel({ kind: "ticket", id })} draggablePins
                 onPinDrag={(id, p) => updateTicket(id, { x: p.x, y: p.y }, visitId)}
                 onMeasureClick={(id) => { setPanel({ kind: "measure", id }); setListTab("mesures"); }}
+                onMeasureEdit={viewOverride ? undefined : onMeasureEdit}
                 onZoneClick={() => setPanel({ kind: "calib" })}
                 focus={focus} hdRender={hdRender}
               />
@@ -318,6 +386,9 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
               </div>
             )}
             {tool !== "select" && hints[tool] && <div className="tool-hint">{hints[tool]}</div>}
+            {tool === "select" && selMeasure && !viewOverride && (
+              <div className="tool-hint">Faites glisser un sommet pour l'étirer ou changer sa direction · faites glisser le tracé pour déplacer la mesure</div>
+            )}
             {viewOverride && <div className="tool-hint" style={{ bottom: "auto", top: 14, background: "var(--blue)" }}>Affichage de l'indice précédent pour le recalage</div>}
             <div className="version-switch">
               {versionsSorted.length > 1 && !viewOverride && (

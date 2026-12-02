@@ -30,7 +30,7 @@ export async function exportProjectZip(projectId: string, progress?: (m: string)
   if (!project) throw new Error("Chantier introuvable");
   progress?.("Lecture des données");
   const t: Record<string, Row[]> = {};
-  for (const n of ["lots", "project_companies", "plans", "visits", "tickets", "checklists"]) t[n] = await rowsWhere(n, "project_id", [projectId]);
+  for (const n of ["lots", "project_companies", "plan_folders", "plans", "visits", "tickets", "checklists"]) t[n] = await rowsWhere(n, "project_id", [projectId]);
   t.plan_versions = await rowsWhere("plan_versions", "plan_id", ids(t.plans));
   t.plan_calibrations = await rowsWhere("plan_calibrations", "plan_version_id", ids(t.plan_versions));
   t.measurements = await rowsWhere("measurements", "plan_version_id", ids(t.plan_versions));

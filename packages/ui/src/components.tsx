@@ -53,6 +53,7 @@ const P: Record<string, ReactNode> = {
   restore: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>,
   play: <path d="M7 4v16l13-8z" />,
   stop: <rect x="6" y="6" width="12" height="12" rx="1" />,
+  grip: <path d="M9 6h0M9 12h0M9 18h0M15 6h0M15 12h0M15 18h0" />,
   move: <path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" />,
 };
 

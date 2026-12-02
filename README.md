@@ -10,18 +10,18 @@ Elle sert de solution d'attente avant le produit collaboratif (multi-utilisateur
 |---|---|
 | Chantiers | Création avec lots types, archivage, tableau de bord (points, non clos, retards) |
 | Lots et entreprises | Carnet d'entreprises global, affectation entreprise ↔ lot par chantier, couleurs de lots |
-| Plans PDF | Import multi-pages, découpage en tuiles (affichage fluide des A0), **indices de plan** (A, B…) |
+| Plans PDF | Import multi-pages, découpage en tuiles (affichage fluide des A0), **indices de plan** (A, B…), rangement en **dossiers** (glisser-déposer) |
 | Échelle | Lecture automatique de l'échelle intégrée au PDF (`/VP /Measure`), **saisie « 1/100 »**, **étalonnage sur deux points** avec loupe, **mesure de contrôle** et écart en % |
 | Zones d'étalonnage | Plusieurs échelles sur une même page (détail au 1/20, coupe…) : la plus petite zone contenant le point s'applique |
-| Accrochage | Les clics s'aimantent aux extrémités et milieux des traits vectoriels du PDF |
-| Mesures | Distance, longueur cumulée, surface + périmètre ; libellé, couleur (palette ou personnalisée : teinte, hexadécimal, RVB), notes, rattachement à un point ; recalcul automatique si l'étalonnage change |
+| Accrochage | Les clics s'aimantent aux extrémités et milieux des traits vectoriels du PDF, et aux sommets des mesures existantes |
+| Mesures | Distance, longueur cumulée, surface + périmètre ; libellé, couleur (palette ou personnalisée : teinte, hexadécimal, RVB), notes, rattachement à un point ; recalcul automatique si l'étalonnage change ; **modification sur le plan** (glisser un sommet, déplacer la mesure, prolonger une longueur cumulée depuis une extrémité) ; **ordre des calques** par glisser-déposer dans la liste |
 | Points | Réserves, observations, tâches ; statuts *Ouvert → Transmis → Envoyé en fabrication → Prêt à poser → Posé → Levé → Contrôlé/clos* ; lot, entreprise, priorité, échéance, localisation ; historique et commentaires ; déplacement de l'épingle par glisser |
 | Photos | Import par glisser-déposer, date EXIF, **annotation** (flèche, cercle, rectangle, trait, main levée, texte) |
 | Checklists | Modèles réutilisables, à ajouter à un point ou à une visite (conforme / non conforme / sans objet + note) |
 | Visites | Visite « en cours » qui rattache automatiquement les points créés ou modifiés pendant la tournée |
 | Nouvel indice | Report des points (et mesures) sur l'indice suivant, à position identique ou **recalé sur deux repères** (similitude) ; étalonnage repris si le format est identique |
-| Rapports PDF | Points à traiter **par entreprise** (extrait de plan localisé + photos), **compte rendu de visite**, **état du chantier** ; mesures tracées sur les extraits et section « Mesures » (vue nette du plan par zone d'échelle + tableau avec notes) |
-| Exports | Excel (points, mesures, visites) ; **export complet .zip** (données + plans + photos), réimportable sur un autre poste |
+| Rapports PDF | Points à traiter **par entreprise** (extrait de plan localisé + photos), **compte rendu de visite**, **état du chantier** ; mesures tracées sur les extraits et section « Mesures » (vue nette du plan par zone d'échelle + tableau avec notes) ; étiquettes proches empilées sans chevauchement |
+| Exports | **Plan annoté en PDF** (page d'origine vectorielle + mesures, zones, points, page de légende) ; Excel (points, mesures, visites) ; **export complet .zip** (données + plans + photos), réimportable sur un autre poste |
 | Mises à jour | Vérification au lancement, téléchargement et installation signés en un clic (voir plus bas) |
 | Sauvegardes | Automatiques (intervalle réglable + à la fermeture), manuelles, rotation, **restauration** avec sauvegarde de sécurité préalable |
 

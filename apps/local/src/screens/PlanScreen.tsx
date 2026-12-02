@@ -5,7 +5,7 @@ import {
 } from "@chantier/core";
 import { Icon, PlanViewer, Progress, StatusBadge, useUi, type Tool, type ViewerMeasure, type ViewerPin, type ViewerZone, type ViewerLine } from "@chantier/ui";
 import {
-  createTicket, getPlan, getPlanVersion, listAssignments, listCalibrations, listLots, listMeasurements, listPlans,
+  createTicket, saveCalibration, getPlan, getPlanVersion, listAssignments, listCalibrations, listLots, listMeasurements, listPlans,
   listTickets, saveMeasurement, updateTicket, getProject, reorderMeasurements, deleteMeasurement, type Calibration, type MeasurementP,
 } from "../data/repo";
 import { exportAnnotatedPlan } from "../exporting/planPdf";
@@ -51,6 +51,8 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
   const [pickHandler, setPickHandler] = useState<((pts: Pt[]) => void) | null>(null);
   const [viewOverride, setViewOverride] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  /** Zone d'étalonnage sélectionnée sur le plan (cadre modifiable) */
+  const [selZone, setSelZone] = useState<string | null>(null);
   const [extendReq, setExtendReq] = useState<{ id: string; atStart: boolean; key: number } | null>(null);
   const [dnd, setDnd] = useState<{ id: string; over?: string; after?: boolean } | null>(null);
   const [overrideMeta, setOverrideMeta] = useState<{ meta: TileMeta; w: number; h: number; snap: SnapIndex | null; sha: string; page: number } | null>(null);
@@ -150,6 +152,17 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
     setListTab("mesures");
   };
 
+  /** Nouveau cadre d'une zone d'étalonnage (coins ou bord glissés sur le plan). */
+  const onZoneEdit = async (id: string, rect: Rect) => {
+    const c = calsList.find((x) => x.id === id);
+    if (!c) return;
+    try {
+      await saveCalibration({ id, plan_version_id: c.plan_version_id, methode: c.methode, metres_par_point: c.metres_par_point, zone: rect });
+    } catch (e) {
+      ui.toast(`Modification non enregistrée : ${e}`, "error");
+    }
+  };
+
   /** Prolonger une longueur cumulée depuis l'une de ses extrémités (bouton de la fiche). */
   const startExtend = (id: string, atStart: boolean) => {
     setTool("polyligne");
@@ -196,8 +209,8 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
 
   const zones: ViewerZone[] = useMemo(() => !showZones ? [] : calsList.filter((c) => c.zone).map((c) => ({
     id: c.id, rect: c.zone as Rect, label: `${c.nom ?? "Zone"} · 1/${Math.round(ratioFromMpp(c.metres_par_point))}`,
-    selected: calFlow?.kind === "control" && calFlow.calId === c.id,
-  })), [calsList, showZones, calFlow]);
+    selected: (calFlow?.kind === "control" && calFlow.calId === c.id) || (panel?.kind === "calib" && selZone === c.id),
+  })), [calsList, showZones, calFlow, panel?.kind, selZone]);
 
   const lines: ViewerLine[] = useMemo(() => panel?.kind !== "calib" ? [] : calsList.filter((c) => c.methode === "deux_points" && c.p1x != null).map((c) => ({
     id: c.id, a: { x: c.p1x!, y: c.p1y! }, b: { x: c.p2x!, y: c.p2y! }, label: `réf. ${formatLength(c.longueur_reelle_m)}`,
@@ -388,7 +401,8 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
                 onMeasureClick={(id) => { setPanel({ kind: "measure", id }); setListTab("mesures"); }}
                 onMeasureEdit={viewOverride ? undefined : onMeasureEdit}
                 extendRequest={extendReq}
-                onZoneClick={() => setPanel({ kind: "calib" })}
+                onZoneClick={(id) => { setSelZone(id); setPanel({ kind: "calib" }); }}
+                onZoneEdit={viewOverride ? undefined : onZoneEdit}
                 focus={focus} hdRender={hdRender}
               />
             ) : (
@@ -413,6 +427,9 @@ export function PlanScreen({ projectId, planId, versionId, ticketId }: { project
               </div>
             )}
             {tool !== "select" && hints[tool] && <div className="tool-hint">{hints[tool]}</div>}
+            {tool === "select" && panel?.kind === "calib" && selZone && !viewOverride && (
+              <div className="tool-hint">Faites glisser un coin pour redimensionner la zone · faites glisser son cadre pour la déplacer</div>
+            )}
             {tool === "select" && selMeasure && !viewOverride && (
               <div className="tool-hint">Faites glisser un sommet pour l'étirer ou changer sa direction · faites glisser le tracé pour déplacer la mesure · <kbd>Suppr</kbd> supprimer</div>
             )}

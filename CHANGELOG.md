@@ -10,6 +10,8 @@ Procédure de publication : voir « Publier une version » dans le README.
 - Prolonger une longueur se fait depuis sa fiche : boutons **Depuis la fin** et **Depuis le début** ; Échap annule seulement le prolongement
 - Pendant un tracé, une barre propose **Valider** (Entrée), **Retirer le dernier point** (⌫) et **Annuler** (Échap)
 - La touche Suppr supprime la mesure sélectionnée, après confirmation
+- Zones d'étalonnage modifiables sur le plan : sélectionnez une zone, faites glisser un coin pour la redimensionner ou son cadre pour la déplacer
+- Le curseur devient une main au survol d'une mesure, d'une zone ou de leurs points (main ouverte : élément que l'on peut faire glisser)
 - Correctif : Entrée juste après avoir choisi un outil ne désactive plus l'outil en perdant le tracé
 - Notes de mise à jour : bouton **Détails** qui ouvre une fenêtre avec toutes les nouveautés
 

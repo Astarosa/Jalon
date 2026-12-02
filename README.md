@@ -12,7 +12,7 @@ Elle sert de solution d'attente avant le produit collaboratif (multi-utilisateur
 | Lots et entreprises | Carnet d'entreprises global, affectation entreprise ↔ lot par chantier, couleurs de lots |
 | Plans PDF | Import multi-pages, découpage en tuiles (affichage fluide des A0), **indices de plan** (A, B…), rangement en **dossiers** (glisser-déposer) |
 | Échelle | Lecture automatique de l'échelle intégrée au PDF (`/VP /Measure`), **saisie « 1/100 »**, **étalonnage sur deux points** avec loupe, **mesure de contrôle** et écart en % |
-| Zones d'étalonnage | Plusieurs échelles sur une même page (détail au 1/20, coupe…) : la plus petite zone contenant le point s'applique |
+| Zones d'étalonnage | Plusieurs échelles sur une même page (détail au 1/20, coupe…) : la plus petite zone contenant le point s'applique ; cadre modifiable sur le plan (coins, déplacement) |
 | Accrochage | Les clics s'aimantent aux extrémités et milieux des traits vectoriels du PDF, et aux sommets des mesures existantes |
 | Mesures | Distance, longueur cumulée, surface + périmètre ; libellé, couleur (palette ou personnalisée : teinte, hexadécimal, RVB), notes, rattachement à un point ; recalcul automatique si l'étalonnage change ; **modification sur le plan** (glisser un sommet, déplacer la mesure, prolonger une longueur cumulée depuis sa fiche) ; barre Valider / Retirer le dernier point / Annuler pendant le tracé ; touche Suppr ; **ordre des calques** par glisser-déposer dans la liste |
 | Points | Réserves, observations, tâches ; statuts *Ouvert → Transmis → Envoyé en fabrication → Prêt à poser → Posé → Levé → Contrôlé/clos* ; lot, entreprise, priorité, échéance, localisation ; historique et commentaires ; déplacement de l'épingle par glisser |

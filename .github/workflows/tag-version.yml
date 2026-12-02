@@ -1,0 +1,55 @@
+name: Tag de version
+
+# Pose le tag vX.Y.Z de la version préparée sur develop (commit « chore(release) »), sans ordinateur :
+# Actions > Tag de version > Run workflow (branche develop).
+# - vérifie la cohérence des fichiers de version et l'entrée du CHANGELOG (scripts/release-check.mjs) ;
+# - refuse un tag existant sur un autre commit, ou une version inférieure au dernier tag ;
+# - si le commit tagué est déjà fusionné dans main, lance la publication (Installeur Windows sur main) ;
+#   sinon, la fusion de la PR develop -> main publiera.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - name: Pose du tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ "$GITHUB_REF_NAME" = "develop" ] || { echo "::error::Lancez ce workflow sur la branche develop (ici : $GITHUB_REF_NAME)."; exit 1; }
+          V=$(node scripts/release-check.mjs | tail -n1)
+          TAG="v$V"
+          HEAD=$(git rev-parse HEAD)
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            T=$(git rev-parse "$TAG^{commit}")
+            [ "$T" = "$HEAD" ] || { echo "::error::Le tag $TAG existe déjà sur un autre commit (${T:0:7}). Passez à une nouvelle version (npm run version:set)."; exit 1; }
+            echo "::notice::Le tag $TAG existe déjà sur ce commit."
+          else
+            LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+            if [ -n "$LATEST" ] && [ "$(printf '%s\n%s\n' "$LATEST" "$TAG" | sort -V | tail -n1)" != "$TAG" ]; then
+              echo "::error::La version $V n'est pas supérieure au dernier tag ($LATEST)."; exit 1
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Version $V"
+            git push origin "$TAG"
+            echo "::notice::Tag $TAG posé sur ${HEAD:0:7}."
+          fi
+          if [ "$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null)" = "false" ]; then
+            echo "::notice::La release $TAG est déjà publiée."
+          elif git merge-base --is-ancestor HEAD origin/main; then
+            gh workflow run build-windows.yml --ref main
+            echo "::notice::$TAG est déjà dans main : publication lancée (workflow Installeur Windows sur main)."
+          else
+            echo "::notice::Ouvrez la PR develop -> main : sa fusion publiera $TAG."
+          fi

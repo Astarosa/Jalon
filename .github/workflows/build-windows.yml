@@ -1,12 +1,14 @@
 name: Installeur Windows
 
-# - PR, push sur develop, Run workflow : tests + installeur de test (artefact, non publié)
+# - PR, push sur develop, Run workflow sur develop : tests + installeur de test (artefact, non publié)
 # - push sur main (fusion de develop) : tests, puis PUBLICATION si une nouvelle version est prête :
 #     * le tag vX.Y.Z existe et c'est le tag de version le plus récent ;
 #     * X.Y.Z est la version des fichiers du commit tagué et de main (tauri.conf.json, package.json,
 #       Cargo.toml, Cargo.lock) et CHANGELOG.md contient son entrée « ## [X.Y.Z] » ;
 #     * la release vX.Y.Z n'est pas encore publiée.
 #   Sans nouveau tag : simple installeur de test. Tag présent mais fichiers non à jour : échec.
+# - Run workflow sur main : même chose qu'une fusion (rattrapage quand le tag a été posé après la fusion ;
+#   lancé automatiquement par le workflow « Tag de version » dans ce cas).
 # - PR vers main : même vérification, pour savoir avant la fusion si elle publiera.
 # Le push d'un tag ne déclenche rien : le tag est posé sur develop (commit « chore(release) »).
 on:
@@ -38,7 +40,7 @@ jobs:
 
   # Une nouvelle version est-elle à publier ? (push sur main, ou PR vers main pour information)
   version:
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
+    if: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     outputs:
       publish: ${{ steps.check.outputs.publish }}
@@ -50,7 +52,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IS_PUSH: ${{ github.event_name == 'push' }}
+          IS_PUSH: ${{ github.event_name != 'pull_request' }}
         run: |
           git fetch --tags --force -q
           V=$(node scripts/release-check.mjs | tail -n1)

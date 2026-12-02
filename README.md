@@ -99,8 +99,10 @@ Quand `develop` est prête pour une release :
    git push origin develop v1.4.0
    ```
    Pousser le tag ne déclenche aucune publication.
+
+   **Sans ordinateur** (depuis le téléphone) : onglet *Actions* → **Tag de version** → *Run workflow* sur la branche `develop`. Le workflow vérifie la version et le CHANGELOG puis pose le tag `vX.Y.Z` sur le dernier commit de `develop`. Si ce commit est déjà fusionné dans `main` (tag oublié avant la fusion), il lance lui-même la publication.
 2. Ouvrir la PR `develop` → `main`. Son contrôle « version » indique si la fusion publiera (« La fusion de cette PR publiera la release v1.4.0 »).
-3. Fusionner : le workflow publie la release si le tag `v1.4.0` existe, que c'est le tag le plus récent, que les fichiers du commit tagué sont en 1.4.0 avec leur entrée de CHANGELOG, et que la release n'est pas déjà publiée. Sans nouveau tag, la fusion produit seulement un installeur de test ; un tag dont les fichiers ne sont pas à jour fait échouer le workflow.
+3. Fusionner : le workflow publie la release si le tag `v1.4.0` existe, que c'est le tag le plus récent, que les fichiers du commit tagué sont en 1.4.0 avec leur entrée de CHANGELOG, et que la release n'est pas déjà publiée. Sans nouveau tag, la fusion produit seulement un installeur de test ; un tag dont les fichiers ne sont pas à jour fait échouer le workflow. Tag posé après la fusion : *Run workflow* sur `main` (ou **Tag de version**, qui le fait automatiquement) publie la release.
 
 L'entrée de CHANGELOG devient la note de la release, affichée dans l'application lors de la proposition de mise à jour.
 

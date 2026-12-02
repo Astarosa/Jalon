@@ -42,7 +42,7 @@ Règles de données partagées avec le futur produit : identifiants UUID, `creat
 ## Construire l'installeur Windows
 
 ### Option 1 — GitHub Actions (aucune installation)
-Poussez le dépôt sur GitHub : le workflow `.github/workflows/build-windows.yml` produit l'installeur `Jalon_1.2.0_x64-setup.exe`, téléchargeable dans les *artefacts* du job. Un tag `v1.0.0` le publie aussi en *release*.
+Chaque PR et chaque push sur `develop` produisent un installeur de test, téléchargeable dans les *artefacts* du job (workflow `.github/workflows/build-windows.yml`). La publication d'une *release* est décrite plus bas.
 
 ### Option 2 — sur un PC Windows
 Prérequis (une seule fois) :
@@ -82,20 +82,31 @@ Les mises à jour sont **signées** : l'application refuse tout fichier dont la 
 3. Rendre le dépôt **public** (*Settings → General → Danger Zone → Change visibility*). Le fichier `latest.json` et les installeurs doivent être téléchargeables sans compte.
 4. Conserver `jalon.key` et son mot de passe en lieu sûr (gestionnaire de mots de passe). **Si la clé est perdue, les postes installés ne peuvent plus être mis à jour automatiquement** : il faudra réinstaller à la main une version signée avec une nouvelle clé.
 
-### Publier une version
+### Branches et publication d'une version
 
-1. Augmenter la version et pousser :
+- `develop` reçoit les features et correctifs (PR ou push). `main` ne reçoit que des fusions de `develop` : chaque fusion qui apporte une **nouvelle version** la publie automatiquement.
+- Le numéro de version et ses notes vivent dans le code : `tauri.conf.json`, `package.json`, `apps/local/package.json`, `Cargo.toml`, `Cargo.lock` et l'entrée `## [X.Y.Z]` de `CHANGELOG.md`. `node scripts/release-check.mjs` vérifie leur cohérence (aussi exécuté par la CI).
+
+Quand `develop` est prête pour une release :
+
+1. Sur `develop`, un commit *chore* fixe la version et complète le journal, puis on pose le tag :
    ```bash
-   npm run version:set -- 1.3.0      # met à jour tauri.conf.json, Cargo.toml, package.json
-   git commit -am "Version 1.3.0" && git push
+   npm run version:set -- 1.4.0      # versions + entrée « ## [1.4.0] » à compléter dans CHANGELOG.md
+   # compléter CHANGELOG.md
+   node scripts/release-check.mjs
+   git commit -am "chore(release): version 1.4.0"
+   git tag -a v1.4.0 -m "Version 1.4.0"
+   git push origin develop v1.4.0
    ```
-2. Publier, au choix :
-   - **depuis GitHub, sans ligne de commande** : onglet *Actions* → *Installeur Windows* → *Run workflow*, cocher **Publier**, saisir les nouveautés (`\n` pour aller à la ligne) → *Run workflow*. Le workflow crée le tag `v1.3.0` et la release ;
-   - **en ligne de commande** : `git tag -a v1.3.0 -m "Nouveautés…" && git push origin v1.3.0`.
+   Pousser le tag ne déclenche aucune publication.
+2. Ouvrir la PR `develop` → `main`. Son contrôle « version » indique si la fusion publiera (« La fusion de cette PR publiera la release v1.4.0 »).
+3. Fusionner : le workflow publie la release si le tag `v1.4.0` existe, que c'est le tag le plus récent, que les fichiers du commit tagué sont en 1.4.0 avec leur entrée de CHANGELOG, et que la release n'est pas déjà publiée. Sans nouveau tag, la fusion produit seulement un installeur de test ; un tag dont les fichiers ne sont pas à jour fait échouer le workflow.
+
+L'entrée de CHANGELOG devient la note de la release, affichée dans l'application lors de la proposition de mise à jour.
 
 Le dépôt utilise des **releases immuables** : le workflow crée la release en brouillon, y joint l'installeur, sa signature et `latest.json`, puis la publie. Une version publiée ne peut plus être modifiée ni republiée, il faut donc toujours augmenter le numéro de version.
 
-Le workflow vérifie que la version n'est pas déjà publiée et que le tag correspond à `tauri.conf.json`. Il construit l'installeur, le **signe** et publie la *release* avec `latest.json`. Les nouveautés saisies deviennent la note affichée dans l'application. Les push sur `main` produisent seulement un installeur de test (artefact).
+Le workflow construit l'installeur, le **signe** et publie la *release* avec `latest.json`.
 
 ## Développer dans un navigateur (toutes plateformes)
 

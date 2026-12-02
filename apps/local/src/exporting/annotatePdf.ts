@@ -10,7 +10,7 @@ import {
   PDFDocument, StandardFonts, degrees, popGraphicsState, pushGraphicsState, rgb,
   type Color, type PDFFont, type PDFPage,
 } from "pdf-lib";
-import { measureLabelAnchor, placeLabels, type Pt, type Rect } from "@chantier/core";
+import { labelExtension, measureLabelPose, placeLabels, type Pt, type Rect } from "@chantier/core";
 
 export interface AnnMeasure {
   ref: string;
@@ -140,25 +140,31 @@ export async function buildAnnotatedPdf(i: AnnotateInput): Promise<Uint8Array> {
     text(String(p.numero), x, y, 7 * u, WHITE, bold);
   }
 
-  // ------------------------------------- étiquettes des mesures, sans chevauchement
+  // ---------------------- étiquettes des mesures : sur leur trait, dans son axe, sans chevauchement
   const size = 8 * u, pad = 3 * u, th = size + pad * 2;
   const labels = i.measures.filter((m) => m.pts.length >= 2).map((m) => {
-    const a = measureLabelAnchor(m.type, m.pts);
     const s = txt(m.label);
-    return { m, s, x: a.x * W, y: a.y * H, w: font.widthOfTextAtSize(s, size) + pad * 2, h: th };
+    return { m, s, ...measureLabelPose(m.type, m.pts.map((p) => ({ x: p.x * W, y: p.y * H }))), w: font.widthOfTextAtSize(s, size) + pad * 2, h: th };
   });
   const placed = placeLabels(labels, 1.5 * u);
   labels.forEach((l, k) => {
     const p = placed[k];
-    if (!p.moved) return;
-    shape([[l.x, l.y], [p.x, p.y]], false, { stroke: hex(l.m.color), width: 0.9 * u });
-    dot(l.x, l.y, 1.6 * u, hex(l.m.color), hex(l.m.color), 0);
+    if (p.moved) shape([[l.x, l.y], [p.x, p.y]], false, { stroke: hex(l.m.color), width: 0.9 * u });
+    const ext = labelExtension(l, p, l.w);
+    if (ext) shape([[ext[0].x, ext[0].y], [ext[1].x, ext[1].y]], false, { stroke: hex(l.m.color), width: 0.9 * u, dash: [2.5 * u, 2 * u] });
   });
   labels.forEach((l, k) => {
     const p = placed[k];
-    box(p.x, p.y, l.w, l.h, INK, 0.9);
-    box(p.x, p.y + l.h / 2 - 0.75 * u, l.w, 1.5 * u, hex(l.m.color));
-    text(l.s, p.x, p.y, size, WHITE);
+    const c = Math.cos(p.angle), sn = Math.sin(p.angle);
+    /** point du repère de l'étiquette (u le long du texte, v vers le bas du texte) → page affichée */
+    const at = (du: number, dv: number): [number, number] => [p.x + du * c - dv * sn, p.y + du * sn + dv * c];
+    const rect = (u0: number, v0: number, u1: number, v1: number): [number, number][] => [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+    shape(rect(-l.w / 2, -l.h / 2, l.w / 2, l.h / 2), true, { fill: INK, fillOpacity: 0.9 });
+    shape(rect(-l.w / 2 + 1.5 * u, l.h / 2 - 1.5 * u, l.w / 2 - 1.5 * u, l.h / 2), true, { fill: hex(l.m.color) });
+    const tw = font.widthOfTextAtSize(l.s, size);
+    const [ux, uy] = P(...at(-tw / 2, size * 0.35));
+    // angle d'écriture dans le repère PDF (y vers le haut) : orientation de la page moins celle de l'étiquette
+    page.drawText(l.s, { x: ux, y: uy, size, font, color: WHITE, rotate: degrees(angle - (p.angle * 180) / Math.PI) });
   });
 
   // ------------------------------------------------------ légende (A4)

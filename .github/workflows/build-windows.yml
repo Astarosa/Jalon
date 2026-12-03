@@ -166,3 +166,21 @@ jobs:
           grep -q '^latest.json$' /tmp/assets.txt || { echo "::error::latest.json absent de la release"; exit 1; }
           grep -q '\.sig$' /tmp/assets.txt || { echo "::error::signature absente de la release"; exit 1; }
           gh release edit "$TAG" --draft=false --latest
+
+      # develop ne contient pas le commit de fusion créé sur main par la PR : on l'avance jusqu'à main
+      # (avance rapide uniquement — jamais de commit créé ni d'historique écrasé). Si develop a déjà
+      # reçu du travail absent de main, on n'y touche pas et on le signale.
+      - name: Resynchronisation de develop sur main
+        shell: bash
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          git fetch -q origin develop
+          if [ "$(git rev-parse origin/develop)" = "$SHA" ]; then
+            echo "::notice::develop est déjà à jour avec main."
+          elif git merge-base --is-ancestor origin/develop "$SHA"; then
+            git push origin "$SHA:refs/heads/develop"
+            echo "::notice::develop avancée jusqu'à main (${SHA:0:7})."
+          else
+            echo "::warning::develop contient des commits absents de main : resynchronisation à faire à la main (git merge origin/main sur develop)."
+          fi

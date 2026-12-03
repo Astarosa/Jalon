@@ -106,6 +106,8 @@ Quand `develop` est prête pour une release :
 
 L'entrée de CHANGELOG devient la note de la release, affichée dans l'application lors de la proposition de mise à jour.
 
+Après la publication, le workflow avance `develop` jusqu'à `main` (avance rapide, pour y reprendre le commit de fusion de la PR). Si `develop` a déjà reçu d'autres commits entre-temps, il le signale par un avertissement : fusionner alors `main` dans `develop`.
+
 Le dépôt utilise des **releases immuables** : le workflow crée la release en brouillon, y joint l'installeur, sa signature et `latest.json`, puis la publie. Une version publiée ne peut plus être modifiée ni republiée, il faut donc toujours augmenter le numéro de version.
 
 Le workflow construit l'installeur, le **signe** et publie la *release* avec `latest.json`.
